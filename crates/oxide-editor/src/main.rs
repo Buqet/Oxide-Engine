@@ -700,13 +700,33 @@ impl EditorApp {
                     );
                     return;
                 };
-                let scene_name = scene.name.clone();
+                let mut scene_name = scene.name.clone();
                 let mut background = scene.background.clone();
                 let mut music = scene.music.clone();
                 let selected_line = project.selected_line;
                 ui.label(RichText::new("СЦЕНА").small().strong().color(MUTED));
-                ui.label(RichText::new(&scene_name).size(18.0).strong());
+                ui.label(RichText::new("Название сцены").small().color(MUTED));
+                if ui
+                    .add(egui::TextEdit::singleline(&mut scene_name).hint_text("Например, forest"))
+                    .changed()
+                {
+                    if let Some(scene) = self.active_scene_mut() {
+                        scene.name = scene_name;
+                    }
+                    if let Some(project) = self.project.as_mut() {
+                        project.dirty = true;
+                        project.status = "Изменено название сцены".to_owned();
+                    }
+                }
                 ui.add_space(14.0);
+                ui.label(
+                    RichText::new(
+                        "Изменения применяются сразу и попадут в project.soml при сохранении",
+                    )
+                    .small()
+                    .color(MUTED),
+                );
+                ui.add_space(10.0);
                 ui.label(RichText::new("Фоновое изображение").small().color(MUTED));
                 if ui
                     .add(
@@ -779,7 +799,19 @@ impl EditorApp {
                                 project.status = "Изменён текст реплики".to_owned();
                             }
                         }
+                    } else {
+                        ui.label(
+                            RichText::new("Реплика больше не существует")
+                                .small()
+                                .color(MUTED),
+                        );
                     }
+                } else {
+                    ui.label(
+                        RichText::new("Выбери карточку реплики в timeline — поля появятся здесь")
+                            .small()
+                            .color(MUTED),
+                    );
                 }
             });
     }
