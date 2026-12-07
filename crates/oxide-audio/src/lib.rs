@@ -2,6 +2,10 @@ use opus_pure::{MAX_PACKET_SAMPLES, OggOpusReader, Trim};
 use std::io::Cursor;
 use thiserror::Error;
 
+mod mixer;
+
+pub use mixer::{Mixer, VoiceId};
+
 #[derive(Debug, Error)]
 pub enum AudioError {
     #[error("invalid Ogg Opus stream: {0}")]
