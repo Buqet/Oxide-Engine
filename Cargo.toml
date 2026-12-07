@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/oxide-core",
     "crates/oxide-audio",
+    "crates/oxide-render",
 ]
 
 [workspace.package]

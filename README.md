@@ -91,6 +91,7 @@ git clone https://github.com/Buqet/Oxide-Engine
 cd oxide-engine
 cargo test --workspace
 cargo build --workspace --release
+cargo run -p oxide-render
 ```
 
 На первом этапе звук поддерживает только Ogg Opus (`.opus`). Декодирование и
@@ -104,6 +105,7 @@ oxide-engine/
   crates/
     oxide-core/  модель сюжета и загрузка SOML
     oxide-audio/ декодирование Ogg Opus и PCM-микшер
+    oxide-render/ тестовое окно winit + tiny-skia + softbuffer
   examples/      примеры новелл
   docs/          документация и спецификация формата сценариев
 ```
