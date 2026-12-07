@@ -1,4 +1,7 @@
+use std::{collections::BTreeMap, fs, path::PathBuf};
+
 use eframe::egui::{self, Align, Color32, FontId, Layout, RichText, Stroke, Vec2};
+use oxide_core::{Line, Scenario, Scene};
 
 const BG: Color32 = Color32::from_rgb(14, 17, 24);
 const PANEL: Color32 = Color32::from_rgb(20, 24, 33);
@@ -26,54 +29,44 @@ struct SceneDocument {
     lines: Vec<DialogueLine>,
 }
 
-struct EditorApp {
+struct ProjectSetup {
+    icon: String,
+    name: String,
+    folder: String,
+    error: String,
+}
+
+struct ProjectState {
+    icon: String,
+    name: String,
+    folder: PathBuf,
     scenes: Vec<SceneDocument>,
     selected_scene: usize,
     selected_line: Option<usize>,
-    project_dirty: bool,
+    dirty: bool,
     status: String,
+}
+
+struct EditorApp {
+    setup: ProjectSetup,
+    project: Option<ProjectState>,
 }
 
 impl Default for EditorApp {
     fn default() -> Self {
         Self {
-            scenes: vec![SceneDocument {
-                name: "forest".to_owned(),
-                background: "assets/backgrounds/forest.png".to_owned(),
-                music: "assets/audio/calm.opus".to_owned(),
-                lines: vec![
-                    DialogueLine {
-                        speaker: "Анна".to_owned(),
-                        text: "Ты опоздал.".to_owned(),
-                    },
-                    DialogueLine {
-                        speaker: "Я".to_owned(),
-                        text: "Пробки.".to_owned(),
-                    },
-                ],
-            }],
-            selected_scene: 0,
-            selected_line: Some(0),
-            project_dirty: false,
-            status: "Проект готов к работе".to_owned(),
+            setup: ProjectSetup {
+                icon: String::new(),
+                name: String::new(),
+                folder: String::new(),
+                error: String::new(),
+            },
+            project: None,
         }
     }
 }
 
 impl EditorApp {
-    fn active_scene(&self) -> &SceneDocument {
-        &self.scenes[self.selected_scene]
-    }
-
-    fn active_scene_mut(&mut self) -> &mut SceneDocument {
-        &mut self.scenes[self.selected_scene]
-    }
-
-    fn mark_dirty(&mut self, status: impl Into<String>) {
-        self.project_dirty = true;
-        self.status = status.into();
-    }
-
     fn configure_theme(ctx: &egui::Context) {
         let mut style = (*ctx.style()).clone();
         style.spacing.item_spacing = Vec2::new(8.0, 8.0);
@@ -85,15 +78,15 @@ impl EditorApp {
         style.visuals.faint_bg_color = PANEL_ALT;
         style.visuals.override_text_color = Some(TEXT);
         style.visuals.widgets.noninteractive.bg_fill = PANEL_ALT;
-        style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, MUTED);
+        style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, MUTED);
         style.visuals.widgets.inactive.bg_fill = CARD;
-        style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
+        style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
         style.visuals.widgets.hovered.bg_fill = ACCENT_DARK;
-        style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
+        style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
         style.visuals.widgets.active.bg_fill = ACCENT;
-        style.visuals.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+        style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
         style.visuals.selection.bg_fill = ACCENT_DARK;
-        style.visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+        style.visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
         ctx.set_style(style);
     }
 
@@ -105,32 +98,282 @@ impl EditorApp {
         });
     }
 
+    fn setup_screen(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(BG))
+            .show(ctx, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.add_space(75.0);
+                    ui.label(RichText::new("◈").size(64.0).color(ACCENT));
+                    ui.label(RichText::new("OXIDE").strong().size(30.0).color(TEXT));
+                    ui.label(RichText::new("VISUAL NOVEL STUDIO").small().color(MUTED));
+                    ui.add_space(34.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(510.0, 420.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            egui::Frame::NONE
+                                .fill(PANEL)
+                                .stroke(Stroke::new(1.0_f32, BORDER))
+                                .corner_radius(12.0)
+                                .inner_margin(egui::Margin::symmetric(28, 24))
+                                .show(ui, |ui| {
+                                    Self::section_title(ui, "Начало работы", "Создать проект");
+                                    ui.label(
+                                        RichText::new("Новый проект начинается с чистого листа.")
+                                            .color(MUTED),
+                                    );
+                                    ui.add_space(22.0);
+                                    ui.label(RichText::new("Иконка проекта").small().color(MUTED));
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.setup.icon)
+                                            .hint_text("assets/icon.png — необязательно"),
+                                    );
+                                    ui.add_space(10.0);
+                                    ui.label(
+                                        RichText::new("Название проекта").small().color(MUTED),
+                                    );
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.setup.name)
+                                            .hint_text("Например, Моя новелла"),
+                                    );
+                                    ui.add_space(10.0);
+                                    ui.label(RichText::new("Папка проекта").small().color(MUTED));
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.setup.folder)
+                                            .hint_text("C:\\Games\\MyNovel"),
+                                    );
+                                    ui.label(
+                                        RichText::new("В папке будет создан файл project.soml")
+                                            .small()
+                                            .color(MUTED),
+                                    );
+                                    ui.add_space(18.0);
+                                    if !self.setup.error.is_empty() {
+                                        ui.colored_label(
+                                            Color32::from_rgb(255, 122, 122),
+                                            &self.setup.error,
+                                        );
+                                        ui.add_space(8.0);
+                                    }
+                                    if ui
+                                        .add_sized(
+                                            [ui.available_width(), 38.0],
+                                            egui::Button::new(
+                                                RichText::new("Создать пустой проект").strong(),
+                                            )
+                                            .fill(ACCENT_DARK),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.create_project();
+                                    }
+                                    ui.add_space(10.0);
+                                    if ui
+                                        .add_sized(
+                                            [ui.available_width(), 34.0],
+                                            egui::Button::new("Открыть существующий проект"),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.open_project();
+                                    }
+                                });
+                        },
+                    );
+                    ui.add_space(18.0);
+                    ui.label(
+                        RichText::new(
+                            "Проект сохраняется в открытом формате SOML через oxide-core",
+                        )
+                        .small()
+                        .color(MUTED),
+                    );
+                });
+            });
+    }
+
+    fn create_project(&mut self) {
+        let name = self.setup.name.trim().to_owned();
+        let folder_text = self.setup.folder.trim().to_owned();
+        if name.is_empty() {
+            self.setup.error = "Укажи название проекта".to_owned();
+            return;
+        }
+        if folder_text.is_empty() {
+            self.setup.error = "Укажи папку проекта".to_owned();
+            return;
+        }
+        let folder = PathBuf::from(folder_text);
+        if let Err(error) = fs::create_dir_all(&folder) {
+            self.setup.error = format!("Не удалось создать папку: {error}");
+            return;
+        }
+        self.project = Some(ProjectState {
+            icon: self.setup.icon.trim().to_owned(),
+            name,
+            folder,
+            scenes: Vec::new(),
+            selected_scene: 0,
+            selected_line: None,
+            dirty: true,
+            status: "Пустой проект создан".to_owned(),
+        });
+        self.save_project();
+    }
+
+    fn open_project(&mut self) {
+        let folder_text = self.setup.folder.trim().to_owned();
+        if folder_text.is_empty() {
+            self.setup.error = "Укажи папку проекта".to_owned();
+            return;
+        }
+        let folder = PathBuf::from(folder_text);
+        let file = folder.join("project.soml");
+        let source = match fs::read_to_string(&file) {
+            Ok(source) => source,
+            Err(error) => {
+                self.setup.error = format!("Не удалось открыть {}: {error}", file.display());
+                return;
+            }
+        };
+        match Scenario::from_soml(&source) {
+            Ok(scenario) => {
+                let scenes = scenario
+                    .scenes
+                    .into_iter()
+                    .map(|(name, scene)| SceneDocument {
+                        name,
+                        background: scene.background.unwrap_or_default(),
+                        music: scene.music.unwrap_or_default(),
+                        lines: scene
+                            .lines
+                            .into_iter()
+                            .filter_map(|line| match line {
+                                Line::Dialogue { who, text } => {
+                                    Some(DialogueLine { speaker: who, text })
+                                }
+                                Line::Menu { .. } => None,
+                            })
+                            .collect(),
+                    })
+                    .collect::<Vec<_>>();
+                self.project = Some(ProjectState {
+                    icon: scenario.icon.unwrap_or_default(),
+                    name: if scenario.title.is_empty() {
+                        "Без названия".to_owned()
+                    } else {
+                        scenario.title
+                    },
+                    folder,
+                    scenes,
+                    selected_scene: 0,
+                    selected_line: None,
+                    dirty: false,
+                    status: "Проект загружен из project.soml".to_owned(),
+                });
+                self.setup.error.clear();
+            }
+            Err(error) => self.setup.error = format!("Ошибка SOML: {error}"),
+        }
+    }
+
+    fn save_project(&mut self) {
+        let Some(project) = self.project.as_mut() else {
+            return;
+        };
+        let mut scenes = BTreeMap::new();
+        for scene in &project.scenes {
+            scenes.insert(
+                scene.name.clone(),
+                Scene {
+                    background: (!scene.background.is_empty()).then(|| scene.background.clone()),
+                    music: (!scene.music.is_empty()).then(|| scene.music.clone()),
+                    lines: scene
+                        .lines
+                        .iter()
+                        .map(|line| Line::Dialogue {
+                            who: line.speaker.clone(),
+                            text: line.text.clone(),
+                        })
+                        .collect(),
+                },
+            );
+        }
+        let scenario = Scenario {
+            title: project.name.clone(),
+            start: project
+                .scenes
+                .first()
+                .map(|scene| scene.name.clone())
+                .unwrap_or_default(),
+            icon: (!project.icon.is_empty()).then(|| project.icon.clone()),
+            characters: BTreeMap::new(),
+            scenes,
+        };
+        let file = project.folder.join("project.soml");
+        match scenario
+            .to_soml()
+            .and_then(|source| fs::write(&file, source).map_err(oxide_core::ScenarioError::Io))
+        {
+            Ok(()) => {
+                project.dirty = false;
+                project.status = format!("Сохранено: {}", file.display());
+            }
+            Err(error) => project.status = format!("Ошибка сохранения: {error}"),
+        }
+    }
+
+    fn active_scene(&self) -> Option<&SceneDocument> {
+        self.project
+            .as_ref()?
+            .scenes
+            .get(self.project.as_ref()?.selected_scene)
+    }
+
+    fn active_scene_mut(&mut self) -> Option<&mut SceneDocument> {
+        let project = self.project.as_mut()?;
+        project.scenes.get_mut(project.selected_scene)
+    }
+
     fn draw_toolbar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("toolbar")
             .exact_height(62.0)
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(PANEL)
                     .inner_margin(egui::Margin::symmetric(18, 10)),
             )
             .show(ctx, |ui| {
+                let Some(project) = self.project.as_ref() else {
+                    return;
+                };
+                let project_name = project.name.clone();
+                let project_folder = project.folder.to_string_lossy().to_string();
+                let project_dirty = project.dirty;
+                let mut save_clicked = false;
+                let mut close_clicked = false;
+                let mut run_clicked = false;
                 ui.horizontal_centered(|ui| {
                     ui.label(RichText::new("◈").size(28.0).color(ACCENT));
                     ui.add_space(5.0);
                     ui.vertical(|ui| {
-                        ui.label(RichText::new("OXIDE").strong().size(15.0).color(TEXT));
-                        ui.label(RichText::new("VISUAL NOVEL EDITOR").small().color(MUTED));
+                        ui.label(RichText::new("OXIDE").strong().size(15.0));
+                        ui.label(RichText::new(project_name).small().color(MUTED));
                     });
                     ui.separator();
-                    ui.label(RichText::new("untitled.oxide").color(MUTED));
+                    ui.label(RichText::new(project_folder).small().color(MUTED));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let status_color = if self.project_dirty { ORANGE } else { GREEN };
-                        let status_text = if self.project_dirty {
-                            "●  Изменения не сохранены"
-                        } else {
-                            "●  Сохранено"
-                        };
-                        ui.label(RichText::new(status_text).small().color(status_color));
+                        let status_color = if project_dirty { ORANGE } else { GREEN };
+                        ui.label(
+                            RichText::new(if project_dirty {
+                                "●  Не сохранено"
+                            } else {
+                                "●  Сохранено"
+                            })
+                            .small()
+                            .color(status_color),
+                        );
                         ui.separator();
                         if ui
                             .add(
@@ -139,19 +382,29 @@ impl EditorApp {
                             )
                             .clicked()
                         {
-                            self.status =
-                                "Preview runtime будет подключён следующим этапом".to_owned();
+                            run_clicked = true;
                         }
                         if ui.button("Сохранить").clicked() {
-                            self.project_dirty = false;
-                            self.status =
-                                "Сохранение в SOML будет подключено следующим этапом".to_owned();
+                            save_clicked = true;
                         }
-                        if ui.button("Новый проект").clicked() {
-                            self.status = "Новый проект пока создаётся в памяти".to_owned();
+                        if ui.button("Закрыть проект").clicked() {
+                            close_clicked = true;
                         }
                     });
                 });
+                if run_clicked {
+                    if let Some(project) = self.project.as_mut() {
+                        project.status =
+                            "Preview runtime будет подключён следующим этапом".to_owned();
+                    }
+                }
+                if save_clicked {
+                    self.save_project();
+                }
+                if close_clicked {
+                    self.project = None;
+                    self.setup.error.clear();
+                }
             });
     }
 
@@ -161,42 +414,45 @@ impl EditorApp {
             .default_width(245.0)
             .min_width(210.0)
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(PANEL)
                     .inner_margin(egui::Margin::symmetric(14, 16)),
             )
             .show(ctx, |ui| {
+                let Some(project) = self.project.as_mut() else {
+                    return;
+                };
                 Self::section_title(ui, "Проект", "Содержание");
                 ui.add_space(14.0);
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("СЦЕНЫ").small().strong().color(MUTED));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new(format!("{}", self.scenes.len()))
+                            RichText::new(project.scenes.len().to_string())
                                 .small()
                                 .color(ACCENT),
                         );
                     });
                 });
                 ui.add_space(6.0);
-                let mut scene_to_select = None;
-                for (index, scene) in self.scenes.iter().enumerate() {
-                    let selected = index == self.selected_scene;
-                    let response = ui.add_sized(
-                        [ui.available_width(), 38.0],
-                        egui::SelectableLabel::new(
-                            selected,
-                            RichText::new(format!("  ◇   {}", scene.name)).size(14.0),
-                        ),
-                    );
-                    if response.clicked() {
-                        scene_to_select = Some((index, scene.name.clone()));
+                let mut selected = None;
+                for (index, scene) in project.scenes.iter().enumerate() {
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 38.0],
+                            egui::Button::selectable(
+                                index == project.selected_scene,
+                                RichText::new(format!("  ◇   {}", scene.name)).size(14.0),
+                            ),
+                        )
+                        .clicked()
+                    {
+                        selected = Some(index);
                     }
                 }
-                if let Some((index, name)) = scene_to_select {
-                    self.selected_scene = index;
-                    self.selected_line = Some(0);
-                    self.status = format!("Открыта сцена {}", name);
+                if let Some(index) = selected {
+                    project.selected_scene = index;
+                    project.selected_line = None;
                 }
                 ui.add_space(6.0);
                 if ui
@@ -206,23 +462,20 @@ impl EditorApp {
                     )
                     .clicked()
                 {
-                    self.scenes.push(SceneDocument {
-                        name: format!("scene_{}", self.scenes.len() + 1),
+                    let index = project.scenes.len() + 1;
+                    project.scenes.push(SceneDocument {
+                        name: format!("scene_{index}"),
                         background: String::new(),
                         music: String::new(),
                         lines: Vec::new(),
                     });
-                    self.selected_scene = self.scenes.len() - 1;
-                    self.selected_line = None;
-                    self.mark_dirty("Добавлена новая сцена");
+                    project.selected_scene = project.scenes.len() - 1;
+                    project.selected_line = None;
+                    project.dirty = true;
+                    project.status = "Добавлена новая сцена".to_owned();
                 }
                 ui.add_space(20.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("РЕСУРСЫ").small().strong().color(MUTED));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new("assets/").small().color(MUTED));
-                    });
-                });
+                ui.label(RichText::new("РЕСУРСЫ").small().strong().color(MUTED));
                 ui.add_space(8.0);
                 for (icon, name) in [("▣", "backgrounds"), ("♙", "characters"), ("♪", "audio")]
                 {
@@ -233,7 +486,7 @@ impl EditorApp {
                 }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.separator();
-                    ui.label(RichText::new("SOML project • v0.1.0").small().color(MUTED));
+                    ui.label(RichText::new("SOML • oxide-core").small().color(MUTED));
                 });
             });
     }
@@ -244,27 +497,30 @@ impl EditorApp {
             .default_width(300.0)
             .min_width(270.0)
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(PANEL)
                     .inner_margin(egui::Margin::symmetric(16, 16)),
             )
             .show(ctx, |ui| {
                 Self::section_title(ui, "Свойства", "Инспектор");
                 ui.add_space(14.0);
-                let (scene_name, mut background, mut music) = {
-                    let scene = self.active_scene();
-                    (
-                        scene.name.clone(),
-                        scene.background.clone(),
-                        scene.music.clone(),
-                    )
+                let Some(project) = self.project.as_ref() else {
+                    return;
                 };
+                let Some(scene) = self.active_scene() else {
+                    ui.label(RichText::new("Проект пуст").size(18.0).strong());
+                    ui.label(
+                        RichText::new("Создай первую сцену, чтобы начать работу.").color(MUTED),
+                    );
+                    return;
+                };
+                let scene_name = scene.name.clone();
+                let mut background = scene.background.clone();
+                let mut music = scene.music.clone();
+                let selected_line = project.selected_line;
                 ui.label(RichText::new("СЦЕНА").small().strong().color(MUTED));
-                ui.add_space(4.0);
-                ui.label(RichText::new(&scene_name).size(18.0).strong().color(TEXT));
+                ui.label(RichText::new(&scene_name).size(18.0).strong());
                 ui.add_space(14.0);
-                ui.label(RichText::new("Визуал").strong());
-                ui.add_space(5.0);
                 ui.label(RichText::new("Фоновое изображение").small().color(MUTED));
                 if ui
                     .add(
@@ -273,8 +529,13 @@ impl EditorApp {
                     )
                     .changed()
                 {
-                    self.active_scene_mut().background = background;
-                    self.mark_dirty("Изменён фон сцены");
+                    if let Some(scene) = self.active_scene_mut() {
+                        scene.background = background;
+                    }
+                    if let Some(project) = self.project.as_mut() {
+                        project.dirty = true;
+                        project.status = "Изменён фон сцены".to_owned();
+                    }
                 }
                 ui.add_space(10.0);
                 ui.label(RichText::new("Музыка • Ogg Opus").small().color(MUTED));
@@ -284,49 +545,55 @@ impl EditorApp {
                     )
                     .changed()
                 {
-                    self.active_scene_mut().music = music;
-                    self.mark_dirty("Изменена музыка сцены");
+                    if let Some(scene) = self.active_scene_mut() {
+                        scene.music = music;
+                    }
+                    if let Some(project) = self.project.as_mut() {
+                        project.dirty = true;
+                        project.status = "Изменена музыка сцены".to_owned();
+                    }
                 }
                 ui.add_space(18.0);
                 ui.separator();
                 ui.add_space(12.0);
-                if let Some(line_index) = self.selected_line {
+                if let Some(line_index) = selected_line {
                     let line_data = self
                         .active_scene()
-                        .lines
-                        .get(line_index)
+                        .and_then(|scene| scene.lines.get(line_index))
                         .map(|line| (line.speaker.clone(), line.text.clone()));
                     if let Some((mut speaker, mut text)) = line_data {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("РЕПЛИКА").small().strong().color(MUTED));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(
-                                    RichText::new(format!("{:02}", line_index + 1)).color(ACCENT),
-                                );
-                            });
-                        });
+                        ui.label(
+                            RichText::new(format!("РЕПЛИКА  {:02}", line_index + 1))
+                                .small()
+                                .strong()
+                                .color(MUTED),
+                        );
                         ui.add_space(8.0);
                         ui.label(RichText::new("Персонаж").small().color(MUTED));
                         if ui.text_edit_singleline(&mut speaker).changed() {
-                            self.active_scene_mut().lines[line_index].speaker = speaker;
-                            self.mark_dirty("Изменён персонаж реплики");
+                            if let Some(scene) = self.active_scene_mut() {
+                                scene.lines[line_index].speaker = speaker;
+                            }
+                            if let Some(project) = self.project.as_mut() {
+                                project.dirty = true;
+                                project.status = "Изменён персонаж".to_owned();
+                            }
                         }
                         ui.add_space(8.0);
                         ui.label(RichText::new("Текст реплики").small().color(MUTED));
                         if ui
-                            .add(
-                                egui::TextEdit::multiline(&mut text)
-                                    .desired_rows(5)
-                                    .hint_text("Введите текст..."),
-                            )
+                            .add(egui::TextEdit::multiline(&mut text).desired_rows(5))
                             .changed()
                         {
-                            self.active_scene_mut().lines[line_index].text = text;
-                            self.mark_dirty("Изменён текст реплики");
+                            if let Some(scene) = self.active_scene_mut() {
+                                scene.lines[line_index].text = text;
+                            }
+                            if let Some(project) = self.project.as_mut() {
+                                project.dirty = true;
+                                project.status = "Изменён текст реплики".to_owned();
+                            }
                         }
                     }
-                } else {
-                    ui.label(RichText::new("Выбери реплику на таймлайне").color(MUTED));
                 }
             });
     }
@@ -334,18 +601,29 @@ impl EditorApp {
     fn draw_preview(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(BG)
                     .inner_margin(egui::Margin::symmetric(18, 16)),
             )
             .show(ctx, |ui| {
+                let Some(project) = self.project.as_ref() else {
+                    return;
+                };
+                let scenes_empty = project.scenes.is_empty();
+                let selected_line = project.selected_line;
+                let timeline_lines = self
+                    .active_scene()
+                    .map(|scene| scene.lines.clone())
+                    .unwrap_or_default();
+                let scene_name = self
+                    .active_scene()
+                    .map(|scene| scene.name.clone())
+                    .unwrap_or_else(|| "нет сцены".to_owned());
                 ui.horizontal(|ui| {
                     Self::section_title(ui, "Рабочая область", "Preview");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new("16:9").small().color(MUTED));
-                        ui.separator();
                         ui.label(
-                            RichText::new(format!("Сцена / {}", self.active_scene().name))
+                            RichText::new(format!("Сцена / {scene_name}"))
                                 .small()
                                 .color(MUTED),
                         );
@@ -354,79 +632,28 @@ impl EditorApp {
                 ui.add_space(12.0);
                 let available = ui.available_size();
                 let preview_height = (available.y - 205.0).max(250.0);
-                let preview_size = Vec2::new(available.x, preview_height);
-                let (rect, response) = ui.allocate_exact_size(preview_size, egui::Sense::hover());
+                let (rect, response) = ui.allocate_exact_size(
+                    Vec2::new(available.x, preview_height),
+                    egui::Sense::hover(),
+                );
                 let painter = ui.painter_at(rect);
-                painter.rect_filled(rect, 10.0, Color32::from_rgb(21, 29, 43));
-                let horizon = rect.top() + rect.height() * 0.57;
-                painter.rect_filled(
-                    egui::Rect::from_min_max(rect.left_top(), egui::pos2(rect.right(), horizon)),
-                    10.0,
-                    Color32::from_rgb(48, 76, 108),
-                );
-                painter.rect_filled(
-                    egui::Rect::from_min_max(egui::pos2(rect.left(), horizon), rect.right_bottom()),
-                    0.0,
-                    Color32::from_rgb(30, 55, 51),
-                );
-                painter.circle_filled(
-                    egui::pos2(
-                        rect.left() + rect.width() * 0.79,
-                        rect.top() + rect.height() * 0.22,
-                    ),
-                    rect.height() * 0.085,
-                    Color32::from_rgb(248, 210, 133),
-                );
-                for offset in [0.16, 0.30, 0.44, 0.61, 0.75] {
-                    let x = rect.left() + rect.width() * offset;
-                    let tree_top = horizon - rect.height() * (0.16 + offset * 0.08);
-                    painter.line_segment(
-                        [egui::pos2(x, horizon + 5.0), egui::pos2(x, tree_top)],
-                        Stroke::new(3.0, Color32::from_rgb(24, 48, 45)),
-                    );
-                }
-                let dialogue_rect = egui::Rect::from_min_max(
-                    egui::pos2(rect.left() + 24.0, rect.bottom() - 116.0),
-                    egui::pos2(rect.right() - 24.0, rect.bottom() - 24.0),
-                );
-                painter.rect_filled(dialogue_rect, 8.0, Color32::from_black_alpha(175));
-                painter.rect_stroke(
-                    dialogue_rect,
-                    8.0,
-                    Stroke::new(1.0, Color32::from_white_alpha(35)),
-                    egui::StrokeKind::Inside,
-                );
-                let preview_line = self
-                    .selected_line
-                    .and_then(|index| self.active_scene().lines.get(index));
-                if let Some(line) = preview_line {
-                    painter.text(
-                        dialogue_rect.left_top() + Vec2::new(18.0, 13.0),
-                        egui::Align2::LEFT_TOP,
-                        &line.speaker,
-                        FontId::proportional(15.0),
-                        ACCENT,
-                    );
-                    painter.text(
-                        dialogue_rect.left_top() + Vec2::new(18.0, 39.0),
-                        egui::Align2::LEFT_TOP,
-                        &line.text,
-                        FontId::proportional(17.0),
-                        TEXT,
-                    );
-                }
+                painter.rect_filled(rect, 10.0, Color32::from_rgb(25, 30, 42));
                 painter.text(
-                    rect.center_top() + Vec2::new(0.0, 18.0),
-                    egui::Align2::CENTER_TOP,
-                    "OXIDE PREVIEW",
-                    FontId::proportional(12.0),
-                    Color32::from_white_alpha(145),
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    if scenes_empty {
+                        "ПУСТОЙ ПРОЕКТ\nСоздай сцену слева"
+                    } else {
+                        "OXIDE PREVIEW"
+                    },
+                    FontId::proportional(22.0),
+                    Color32::from_white_alpha(155),
                 );
                 if response.hovered() {
                     painter.rect_stroke(
                         rect,
                         10.0,
-                        Stroke::new(1.0, ACCENT),
+                        Stroke::new(1.0_f32, ACCENT),
                         egui::StrokeKind::Inside,
                     );
                 }
@@ -435,26 +662,39 @@ impl EditorApp {
                     ui.label(RichText::new("TIMELINE").small().strong().color(MUTED));
                     ui.separator();
                     if ui.button("＋ Реплика").clicked() {
-                        self.active_scene_mut().lines.push(DialogueLine {
-                            speaker: "Персонаж".to_owned(),
-                            text: "Новая реплика".to_owned(),
-                        });
-                        self.selected_line = Some(self.active_scene().lines.len() - 1);
-                        self.mark_dirty("Добавлена реплика");
+                        if let Some(scene) = self.active_scene_mut() {
+                            scene.lines.push(DialogueLine {
+                                speaker: "Персонаж".to_owned(),
+                                text: "Новая реплика".to_owned(),
+                            });
+                            let index = scene.lines.len() - 1;
+                            if let Some(project) = self.project.as_mut() {
+                                project.selected_line = Some(index);
+                                project.dirty = true;
+                                project.status = "Добавлена реплика".to_owned();
+                            }
+                        } else if let Some(project) = self.project.as_mut() {
+                            project.status = "Сначала создай сцену".to_owned();
+                        }
                     }
                     if ui.button("＋ Выбор").clicked() {
-                        self.status = "Меню выбора будет добавлено следующим этапом".to_owned();
+                        if let Some(project) = self.project.as_mut() {
+                            project.status =
+                                "Меню выбора будет добавлено следующим этапом".to_owned();
+                        }
                     }
                 });
                 egui::ScrollArea::horizontal().show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        let lines = self.active_scene().lines.clone();
-                        for (index, line) in lines.iter().enumerate() {
-                            let selected = self.selected_line == Some(index);
-                            let card = egui::Frame::none()
+                        for (index, line) in timeline_lines.iter().enumerate() {
+                            let selected = selected_line == Some(index);
+                            let card = egui::Frame::NONE
                                 .fill(if selected { ACCENT_DARK } else { CARD })
-                                .stroke(Stroke::new(1.0, if selected { ACCENT } else { BORDER }))
-                                .rounding(7.0)
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    if selected { ACCENT } else { BORDER },
+                                ))
+                                .corner_radius(7.0)
                                 .inner_margin(egui::Margin::symmetric(12, 8));
                             let response = card.show(ui, |ui| {
                                 ui.set_min_width(150.0);
@@ -463,10 +703,12 @@ impl EditorApp {
                                         .small()
                                         .color(if selected { TEXT } else { ACCENT }),
                                 );
-                                ui.label(RichText::new(&line.text).size(13.0).color(TEXT));
+                                ui.label(RichText::new(&line.text).size(13.0));
                             });
                             if response.response.interact(egui::Sense::click()).clicked() {
-                                self.selected_line = Some(index);
+                                if let Some(project) = self.project.as_mut() {
+                                    project.selected_line = Some(index);
+                                }
                             }
                         }
                     });
@@ -476,35 +718,48 @@ impl EditorApp {
 
     fn draw_console(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("console")
-            .resizable(false)
             .exact_height(32.0)
             .frame(
-                egui::Frame::none()
+                egui::Frame::NONE
                     .fill(PANEL)
                     .inner_margin(egui::Margin::symmetric(16, 6)),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("●").color(GREEN));
-                    ui.label(RichText::new("СИСТЕМА").small().strong().color(MUTED));
-                    ui.separator();
-                    ui.label(RichText::new(&self.status).small().color(TEXT));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(RichText::new("oxide-core  •  SOML").small().color(MUTED));
+                if let Some(project) = self.project.as_ref() {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("●").color(GREEN));
+                        ui.label(RichText::new("СИСТЕМА").small().strong().color(MUTED));
+                        ui.separator();
+                        ui.label(RichText::new(&project.status).small());
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(
+                                RichText::new("project.soml  •  oxide-core")
+                                    .small()
+                                    .color(MUTED),
+                            );
+                        });
                     });
-                });
+                }
             });
+    }
+
+    fn project_ui(&mut self, ctx: &egui::Context) {
+        self.draw_toolbar(ctx);
+        self.draw_scene_tree(ctx);
+        self.draw_inspector(ctx);
+        self.draw_console(ctx);
+        self.draw_preview(ctx);
     }
 }
 
 impl eframe::App for EditorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         Self::configure_theme(ctx);
-        self.draw_toolbar(ctx);
-        self.draw_scene_tree(ctx);
-        self.draw_inspector(ctx);
-        self.draw_console(ctx);
-        self.draw_preview(ctx);
+        if self.project.is_some() {
+            self.project_ui(ctx);
+        } else {
+            self.setup_screen(ctx);
+        }
     }
 }
 
@@ -516,7 +771,6 @@ fn main() -> eframe::Result {
             .with_min_inner_size([1000.0, 650.0]),
         ..Default::default()
     };
-
     eframe::run_native(
         "Oxide Editor",
         options,
