@@ -35,6 +35,8 @@ pub struct Scene {
     pub background: Option<String>,
     #[serde(default)]
     pub music: Option<String>,
+    #[serde(default)]
+    pub next: Option<String>,
     pub lines: Vec<Line>,
 }
 

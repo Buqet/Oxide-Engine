@@ -26,6 +26,7 @@ struct SceneDocument {
     name: String,
     background: String,
     music: String,
+    next_scene: String,
     lines: Vec<DialogueLine>,
 }
 
@@ -61,6 +62,7 @@ struct ProjectState {
 struct EditorApp {
     setup: ProjectSetup,
     project: Option<ProjectState>,
+    graph_mode: bool,
 }
 
 impl Default for EditorApp {
@@ -73,6 +75,7 @@ impl Default for EditorApp {
                 error: String::new(),
             },
             project: None,
+            graph_mode: false,
         }
     }
 }
@@ -380,6 +383,7 @@ impl EditorApp {
                         name,
                         background: scene.background.unwrap_or_default(),
                         music: scene.music.unwrap_or_default(),
+                        next_scene: scene.next.unwrap_or_default(),
                         lines: scene
                             .lines
                             .into_iter()
@@ -428,6 +432,7 @@ impl EditorApp {
                 Scene {
                     background: (!scene.background.is_empty()).then(|| scene.background.clone()),
                     music: (!scene.music.is_empty()).then(|| scene.music.clone()),
+                    next: (!scene.next_scene.is_empty()).then(|| scene.next_scene.clone()),
                     lines: scene
                         .lines
                         .iter()
@@ -491,9 +496,11 @@ impl EditorApp {
                 let project_folder = project.folder.to_string_lossy().to_string();
                 let project_dirty = project.dirty;
                 let project_playing = project.playing;
+                let graph_mode = self.graph_mode;
                 let mut save_clicked = false;
                 let mut close_clicked = false;
                 let mut run_clicked = false;
+                let mut graph_clicked = false;
                 ui.horizontal_centered(|ui| {
                     ui.label(RichText::new("◈").size(28.0).color(ACCENT));
                     ui.add_space(5.0);
@@ -531,6 +538,16 @@ impl EditorApp {
                         {
                             run_clicked = true;
                         }
+                        if ui
+                            .button(if graph_mode {
+                                "▦  Сцены"
+                            } else {
+                                "⌘  Граф"
+                            })
+                            .clicked()
+                        {
+                            graph_clicked = true;
+                        }
                         if ui.button("Сохранить").clicked() {
                             save_clicked = true;
                         }
@@ -562,6 +579,9 @@ impl EditorApp {
                 if close_clicked {
                     self.project = None;
                     self.setup.error.clear();
+                }
+                if graph_clicked {
+                    self.graph_mode = !self.graph_mode;
                 }
             });
     }
@@ -628,6 +648,7 @@ impl EditorApp {
                         name: format!("scene_{index}"),
                         background: String::new(),
                         music: String::new(),
+                        next_scene: String::new(),
                         lines: Vec::new(),
                     });
                     project.selected_scene = project.scenes.len() - 1;
@@ -703,6 +724,13 @@ impl EditorApp {
                 let mut scene_name = scene.name.clone();
                 let mut background = scene.background.clone();
                 let mut music = scene.music.clone();
+                let mut next_scene = scene.next_scene.clone();
+                let original_next_scene = scene.next_scene.clone();
+                let scene_names = project
+                    .scenes
+                    .iter()
+                    .map(|scene| scene.name.clone())
+                    .collect::<Vec<_>>();
                 let selected_line = project.selected_line;
                 ui.label(RichText::new("СЦЕНА").small().strong().color(MUTED));
                 ui.label(RichText::new("Название сцены").small().color(MUTED));
@@ -711,7 +739,7 @@ impl EditorApp {
                     .changed()
                 {
                     if let Some(scene) = self.active_scene_mut() {
-                        scene.name = scene_name;
+                        scene.name = scene_name.clone();
                     }
                     if let Some(project) = self.project.as_mut() {
                         project.dirty = true;
@@ -757,6 +785,38 @@ impl EditorApp {
                     if let Some(project) = self.project.as_mut() {
                         project.dirty = true;
                         project.status = "Изменена музыка сцены".to_owned();
+                    }
+                }
+                ui.add_space(10.0);
+                ui.label(RichText::new("Переход после сцены").small().color(MUTED));
+                egui::ComboBox::from_id_salt("scene-transition")
+                    .selected_text(if next_scene.is_empty() {
+                        "Нет перехода"
+                    } else {
+                        &next_scene
+                    })
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(next_scene.is_empty(), "Нет перехода")
+                            .clicked()
+                        {
+                            next_scene.clear();
+                        }
+                        for name in &scene_names {
+                            if *name != scene_name
+                                && ui.selectable_label(next_scene == *name, name).clicked()
+                            {
+                                next_scene = name.clone();
+                            }
+                        }
+                    });
+                if next_scene != original_next_scene {
+                    if let Some(scene) = self.active_scene_mut() {
+                        scene.next_scene = next_scene;
+                    }
+                    if let Some(project) = self.project.as_mut() {
+                        project.dirty = true;
+                        project.status = "Изменён переход сцены".to_owned();
                     }
                 }
                 ui.add_space(18.0);
@@ -812,6 +872,140 @@ impl EditorApp {
                             .small()
                             .color(MUTED),
                     );
+                }
+            });
+    }
+
+    fn draw_graph(&mut self, ctx: &egui::Context) {
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::NONE
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(18, 16)),
+            )
+            .show(ctx, |ui| {
+                let Some(project) = self.project.as_ref() else {
+                    return;
+                };
+                let scenes = project.scenes.clone();
+                let selected_scene = project.selected_scene;
+                ui.horizontal(|ui| {
+                    Self::section_title(ui, "Визуальная схема", "Переходы сцен");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new("Кликни узел и задай переход в Инспекторе")
+                                .small()
+                                .color(MUTED),
+                        );
+                    });
+                });
+                ui.add_space(12.0);
+                if scenes.is_empty() {
+                    egui::Frame::NONE
+                        .fill(PANEL)
+                        .corner_radius(10.0)
+                        .inner_margin(28.0)
+                        .show(ui, |ui| {
+                            ui.label(RichText::new("Граф пока пуст").size(20.0).strong());
+                            ui.label(
+                                RichText::new(
+                                    "Создай сцены слева, чтобы построить блок-схему переходов.",
+                                )
+                                .color(MUTED),
+                            );
+                        });
+                    return;
+                }
+                let available = ui.available_size();
+                let (rect, _) = ui.allocate_exact_size(available, egui::Sense::hover());
+                let painter = ui.painter_at(rect);
+                let node_size = Vec2::new(220.0, 82.0);
+                let origin = rect.left_top() + Vec2::new(28.0, 28.0);
+                let positions = scenes
+                    .iter()
+                    .enumerate()
+                    .map(|(index, _)| {
+                        let column = index % 3;
+                        let row = index / 3;
+                        egui::Rect::from_min_size(
+                            origin + Vec2::new(column as f32 * 270.0, row as f32 * 135.0),
+                            node_size,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                for (index, scene) in scenes.iter().enumerate() {
+                    if let Some(target) = scenes
+                        .iter()
+                        .position(|candidate| candidate.name == scene.next_scene)
+                    {
+                        let from = positions[index];
+                        let to = positions[target];
+                        let start = egui::pos2(from.right(), from.center().y);
+                        let end = egui::pos2(to.left(), to.center().y);
+                        painter.line_segment([start, end], Stroke::new(2.0_f32, ACCENT));
+                        painter.line_segment(
+                            [end, end + Vec2::new(-10.0, -6.0)],
+                            Stroke::new(2.0_f32, ACCENT),
+                        );
+                        painter.line_segment(
+                            [end, end + Vec2::new(-10.0, 6.0)],
+                            Stroke::new(2.0_f32, ACCENT),
+                        );
+                    }
+                }
+                let mut clicked_scene = None;
+                for (index, scene) in scenes.iter().enumerate() {
+                    let node = positions[index];
+                    let selected = index == selected_scene;
+                    painter.rect_filled(node, 9.0, if selected { ACCENT_DARK } else { CARD });
+                    painter.rect_stroke(
+                        node,
+                        9.0,
+                        Stroke::new(1.0_f32, if selected { ACCENT } else { BORDER }),
+                        egui::StrokeKind::Inside,
+                    );
+                    painter.text(
+                        node.left_top() + Vec2::new(16.0, 15.0),
+                        egui::Align2::LEFT_TOP,
+                        "SCENE",
+                        FontId::proportional(11.0),
+                        ACCENT,
+                    );
+                    painter.text(
+                        node.left_top() + Vec2::new(16.0, 36.0),
+                        egui::Align2::LEFT_TOP,
+                        &scene.name,
+                        FontId::proportional(16.0),
+                        TEXT,
+                    );
+                    painter.text(
+                        node.left_bottom() + Vec2::new(16.0, -12.0),
+                        egui::Align2::LEFT_BOTTOM,
+                        if scene.next_scene.is_empty() {
+                            "нет перехода"
+                        } else {
+                            "→ переход настроен"
+                        },
+                        FontId::proportional(11.0),
+                        MUTED,
+                    );
+                    if ui
+                        .interact(
+                            node,
+                            ui.id().with(("scene-node", index)),
+                            egui::Sense::click(),
+                        )
+                        .clicked()
+                    {
+                        clicked_scene = Some(index);
+                    }
+                }
+                if let Some(index) = clicked_scene {
+                    if let Some(project) = self.project.as_mut() {
+                        project.selected_scene = index;
+                        project.selected_line = None;
+                        project.status = format!("Выбрана сцена {}", scenes[index].name);
+                    }
                 }
             });
     }
@@ -1055,7 +1249,11 @@ impl EditorApp {
         self.draw_scene_tree(ctx);
         self.draw_inspector(ctx);
         self.draw_console(ctx);
-        self.draw_preview(ctx);
+        if self.graph_mode {
+            self.draw_graph(ctx);
+        } else {
+            self.draw_preview(ctx);
+        }
     }
 }
 
