@@ -42,7 +42,7 @@ characters: {
 scenes: {
 	forest: {
 		background: 'forest.png'
-		music: 'calm.ogg'
+		music: 'calm.opus'
 		lines: [
 			{who: 'anna', text: 'Ты опоздал.'}
 			{who: 'me', text: 'Пробки.'}
@@ -84,20 +84,26 @@ scenes: {
 
 ## Сборка
 
-Требуется стабильная версия Rust (установка через [rustup](https://rustup.rs)).
+Требуется Rust 1.98 или новее. Версия зафиксирована в `rust-toolchain.toml`.
 
 ```
-git clone https://github.com/<user>/oxide-engine
+git clone https://github.com/Buqet/Oxide-Engine
 cd oxide-engine
-cargo build --release
-cargo run --release -- examples/demo
+cargo test --workspace
+cargo build --workspace --release
 ```
+
+На первом этапе звук поддерживает только Ogg Opus (`.opus`). Декодирование и
+кодирование выполняются pure Rust через `opus-pure`; Vorbis, MP3 и системные
+кодеки намеренно не входят в аудиослой.
 
 ## Структура репозитория
 
 ```
 oxide-engine/
-  crates/        библиотеки движка
+  crates/
+    oxide-core/  модель сюжета и загрузка SOML
+    oxide-audio/ декодирование Ogg Opus в PCM
   examples/      примеры новелл
   docs/          документация и спецификация формата сценариев
 ```
@@ -106,12 +112,12 @@ oxide-engine/
 
 ## Дорожная карта
 
-- [ ] Загрузка и валидация сценариев SOML
+- [x] Загрузка и валидация базовой модели сценария SOML
 - [ ] Модель сюжета: сцены, метки, переходы
 - [ ] Диалоги и меню выбора
 - [ ] Флаги, переменные, условия
 - [ ] Окно, фон, спрайты, вывод текста
-- [ ] Музыка и звуковые эффекты
+- [ ] Opus-микшер, музыка и звуковые эффекты
 - [ ] Сохранения и откат
 - [ ] Горячая перезагрузка сценариев
 - [ ] Поддержка в редакторах: подсветка и диагностика

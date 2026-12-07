@@ -1,0 +1,10 @@
+[package]
+name = "oxide-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+opus-pure = "0.2.6"
+thiserror.workspace = true
