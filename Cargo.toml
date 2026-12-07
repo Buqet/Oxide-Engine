@@ -4,6 +4,7 @@ members = [
     "crates/oxide-core",
     "crates/oxide-audio",
     "crates/oxide-render",
+    "crates/oxide-editor",
 ]
 
 [workspace.package]

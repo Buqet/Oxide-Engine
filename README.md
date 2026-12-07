@@ -92,6 +92,7 @@ cd oxide-engine
 cargo test --workspace
 cargo build --workspace --release
 cargo run -p oxide-render
+cargo run -p oxide-editor
 ```
 
 На первом этапе звук поддерживает только Ogg Opus (`.opus`). Декодирование и
@@ -106,6 +107,7 @@ oxide-engine/
     oxide-core/  модель сюжета и загрузка SOML
     oxide-audio/ декодирование Ogg Opus и PCM-микшер
     oxide-render/ тестовое окно winit + tiny-skia + softbuffer
+    oxide-editor/ визуальный редактор сцен на egui
   examples/      примеры новелл
   docs/          документация и спецификация формата сценариев
 ```
@@ -115,6 +117,7 @@ oxide-engine/
 ## Дорожная карта
 
 - [x] Загрузка и валидация базовой модели сценария SOML
+- [x] Черновой визуальный редактор сцен
 - [ ] Модель сюжета: сцены, метки, переходы
 - [ ] Диалоги и меню выбора
 - [ ] Флаги, переменные, условия
