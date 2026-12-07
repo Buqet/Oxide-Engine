@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, fs, path::PathBuf};
+use std::{collections::BTreeMap, fs, path::PathBuf, time::Instant};
 
 use eframe::egui::{self, Align, Color32, FontId, Layout, RichText, Stroke, Vec2};
 use oxide_core::{Line, Scenario, Scene};
@@ -29,6 +29,12 @@ struct SceneDocument {
     lines: Vec<DialogueLine>,
 }
 
+#[derive(Debug, Clone)]
+struct ProjectAsset {
+    relative_path: String,
+    kind: &'static str,
+}
+
 struct ProjectSetup {
     icon: String,
     name: String,
@@ -41,10 +47,15 @@ struct ProjectState {
     name: String,
     folder: PathBuf,
     scenes: Vec<SceneDocument>,
+    assets: Vec<ProjectAsset>,
     selected_scene: usize,
     selected_line: Option<usize>,
     dirty: bool,
     status: String,
+    playing: bool,
+    playback_index: usize,
+    playback_elapsed: f32,
+    last_tick: Instant,
 }
 
 struct EditorApp {
@@ -193,6 +204,124 @@ impl EditorApp {
             });
     }
 
+    fn scan_assets(folder: &PathBuf) -> Vec<ProjectAsset> {
+        fn visit(root: &PathBuf, current: &PathBuf, result: &mut Vec<ProjectAsset>) {
+            let Ok(entries) = fs::read_dir(current) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.file_name().is_some_and(|name| name == "target") {
+                    continue;
+                }
+                if path.is_dir() {
+                    visit(root, &path, result);
+                } else if let Ok(relative) = path.strip_prefix(root) {
+                    let extension = path
+                        .extension()
+                        .and_then(|ext| ext.to_str())
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    let kind = match extension.as_str() {
+                        "png" | "jpg" | "jpeg" | "webp" => "IMAGE",
+                        "opus" => "OPUS",
+                        "soml" => "SOML",
+                        _ => "FILE",
+                    };
+                    result.push(ProjectAsset {
+                        relative_path: relative.to_string_lossy().replace('\\', "/"),
+                        kind,
+                    });
+                }
+            }
+        }
+        let mut result = Vec::new();
+        visit(folder, folder, &mut result);
+        result.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
+        result
+    }
+
+    fn process_dropped_files(&mut self, ctx: &egui::Context) {
+        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
+        if dropped.is_empty() {
+            return;
+        }
+        let Some(project) = self.project.as_mut() else {
+            return;
+        };
+        let assets_dir = project.folder.join("assets");
+        let _ = fs::create_dir_all(&assets_dir);
+        for file in dropped {
+            let Some(source) = file.path else {
+                continue;
+            };
+            let Some(name) = source.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let extension = source
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let destination = assets_dir.join(name);
+            let relative = format!("assets/{name}");
+            let result = if source.starts_with(&project.folder) {
+                Ok(())
+            } else {
+                fs::copy(&source, &destination).map(|_| ())
+            };
+            match result {
+                Ok(()) => {
+                    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+                        if let Some(scene) = project.scenes.get_mut(project.selected_scene) {
+                            scene.background = relative.clone();
+                        }
+                    } else if extension == "opus" {
+                        if let Some(scene) = project.scenes.get_mut(project.selected_scene) {
+                            scene.music = relative.clone();
+                        }
+                    }
+                    project.status = format!("Добавлен файл: {relative}");
+                    project.dirty = true;
+                }
+                Err(error) => project.status = format!("Не удалось добавить {name}: {error}"),
+            }
+        }
+        project.assets = Self::scan_assets(&project.folder);
+    }
+
+    fn tick_player(&mut self, ctx: &egui::Context) {
+        let Some(project) = self.project.as_mut() else {
+            return;
+        };
+        let now = Instant::now();
+        let delta = now
+            .duration_since(project.last_tick)
+            .as_secs_f32()
+            .min(0.25);
+        project.last_tick = now;
+        if !project.playing {
+            return;
+        }
+        project.playback_elapsed += delta;
+        if project.playback_elapsed >= 2.8 {
+            project.playback_elapsed = 0.0;
+            let line_count = project
+                .scenes
+                .get(project.selected_scene)
+                .map(|scene| scene.lines.len())
+                .unwrap_or(0);
+            if project.playback_index + 1 < line_count {
+                project.playback_index += 1;
+                project.selected_line = Some(project.playback_index);
+            } else {
+                project.playing = false;
+                project.status = "Проигрывание сцены завершено".to_owned();
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    }
+
     fn create_project(&mut self) {
         let name = self.setup.name.trim().to_owned();
         let folder_text = self.setup.folder.trim().to_owned();
@@ -212,12 +341,17 @@ impl EditorApp {
         self.project = Some(ProjectState {
             icon: self.setup.icon.trim().to_owned(),
             name,
-            folder,
+            folder: folder.clone(),
             scenes: Vec::new(),
+            assets: Self::scan_assets(&folder),
             selected_scene: 0,
             selected_line: None,
             dirty: true,
             status: "Пустой проект создан".to_owned(),
+            playing: false,
+            playback_index: 0,
+            playback_elapsed: 0.0,
+            last_tick: Instant::now(),
         });
         self.save_project();
     }
@@ -265,12 +399,17 @@ impl EditorApp {
                     } else {
                         scenario.title
                     },
+                    assets: Self::scan_assets(&folder),
                     folder,
                     scenes,
                     selected_scene: 0,
                     selected_line: None,
                     dirty: false,
                     status: "Проект загружен из project.soml".to_owned(),
+                    playing: false,
+                    playback_index: 0,
+                    playback_elapsed: 0.0,
+                    last_tick: Instant::now(),
                 });
                 self.setup.error.clear();
             }
@@ -351,6 +490,7 @@ impl EditorApp {
                 let project_name = project.name.clone();
                 let project_folder = project.folder.to_string_lossy().to_string();
                 let project_dirty = project.dirty;
+                let project_playing = project.playing;
                 let mut save_clicked = false;
                 let mut close_clicked = false;
                 let mut run_clicked = false;
@@ -377,8 +517,15 @@ impl EditorApp {
                         ui.separator();
                         if ui
                             .add(
-                                egui::Button::new(RichText::new("▶  Запустить").strong())
-                                    .fill(ACCENT_DARK),
+                                egui::Button::new(
+                                    RichText::new(if project_playing {
+                                        "⏸  Пауза"
+                                    } else {
+                                        "▶  Играть"
+                                    })
+                                    .strong(),
+                                )
+                                .fill(ACCENT_DARK),
                             )
                             .clicked()
                         {
@@ -394,8 +541,19 @@ impl EditorApp {
                 });
                 if run_clicked {
                     if let Some(project) = self.project.as_mut() {
-                        project.status =
-                            "Preview runtime будет подключён следующим этапом".to_owned();
+                        if project.scenes.is_empty() {
+                            project.status = "Сначала создай сцену".to_owned();
+                        } else {
+                            project.playing = !project.playing;
+                            if project.playing {
+                                project.playback_index = project.selected_line.unwrap_or(0);
+                                project.playback_elapsed = 0.0;
+                                project.selected_line = Some(project.playback_index);
+                                project.status = "Проигрывание сцены запущено".to_owned();
+                            } else {
+                                project.status = "Проигрывание приостановлено".to_owned();
+                            }
+                        }
                     }
                 }
                 if save_clicked {
@@ -453,6 +611,9 @@ impl EditorApp {
                 if let Some(index) = selected {
                     project.selected_scene = index;
                     project.selected_line = None;
+                    project.playing = false;
+                    project.playback_index = 0;
+                    project.playback_elapsed = 0.0;
                 }
                 ui.add_space(6.0);
                 if ui
@@ -475,14 +636,39 @@ impl EditorApp {
                     project.status = "Добавлена новая сцена".to_owned();
                 }
                 ui.add_space(20.0);
-                ui.label(RichText::new("РЕСУРСЫ").small().strong().color(MUTED));
-                ui.add_space(8.0);
-                for (icon, name) in [("▣", "backgrounds"), ("♙", "characters"), ("♪", "audio")]
-                {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(icon).color(ACCENT));
-                        ui.label(RichText::new(format!("{name}/")).color(MUTED));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("ФАЙЛЫ ПРОЕКТА").small().strong().color(MUTED));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(project.assets.len().to_string())
+                                .small()
+                                .color(ACCENT),
+                        );
                     });
+                });
+                ui.add_space(8.0);
+                if project.assets.is_empty() {
+                    ui.label(
+                        RichText::new("Перетащи файлы сюда или в preview")
+                            .small()
+                            .color(MUTED),
+                    );
+                } else {
+                    for asset in &project.assets {
+                        let icon = match asset.kind {
+                            "IMAGE" => "▣",
+                            "OPUS" => "♪",
+                            "SOML" => "◇",
+                            _ => "•",
+                        };
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(icon).color(ACCENT));
+                            ui.label(RichText::new(&asset.relative_path).small().color(TEXT));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(RichText::new(asset.kind).small().color(MUTED));
+                            });
+                        });
+                    }
                 }
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.separator();
@@ -611,6 +797,8 @@ impl EditorApp {
                 };
                 let scenes_empty = project.scenes.is_empty();
                 let selected_line = project.selected_line;
+                let is_playing = project.playing;
+                let playback_index = project.playback_index;
                 let timeline_lines = self
                     .active_scene()
                     .map(|scene| scene.lines.clone())
@@ -637,6 +825,7 @@ impl EditorApp {
                     egui::Sense::hover(),
                 );
                 let painter = ui.painter_at(rect);
+                let drop_active = ctx.input(|input| !input.raw.hovered_files.is_empty());
                 painter.rect_filled(rect, 10.0, Color32::from_rgb(25, 30, 42));
                 painter.text(
                     rect.center(),
@@ -657,7 +846,93 @@ impl EditorApp {
                         egui::StrokeKind::Inside,
                     );
                 }
+                if drop_active {
+                    painter.rect_filled(
+                        rect,
+                        10.0,
+                        Color32::from_rgba_premultiplied(35, 87, 134, 110),
+                    );
+                    painter.rect_stroke(
+                        rect,
+                        10.0,
+                        Stroke::new(2.0_f32, ACCENT),
+                        egui::StrokeKind::Inside,
+                    );
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "ОТПУСТИ ФАЙЛ\nPNG / JPG / WEBP / OPUS",
+                        FontId::proportional(20.0),
+                        TEXT,
+                    );
+                }
                 ui.add_space(14.0);
+                let mut toggle_play = false;
+                let mut restart_play = false;
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(if is_playing {
+                            "⏸  Пауза"
+                        } else {
+                            "▶  Играть"
+                        })
+                        .clicked()
+                    {
+                        toggle_play = true;
+                    }
+                    if ui.button("↺  С начала").clicked() {
+                        restart_play = true;
+                    }
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(if is_playing {
+                            format!(
+                                "Реплика {:02} / {}",
+                                playback_index + 1,
+                                timeline_lines.len()
+                            )
+                        } else {
+                            "Проигрыватель готов".to_owned()
+                        })
+                        .small()
+                        .color(MUTED),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let progress = if timeline_lines.is_empty() {
+                            0.0
+                        } else {
+                            (playback_index + 1) as f32 / timeline_lines.len() as f32
+                        };
+                        ui.add(
+                            egui::ProgressBar::new(progress)
+                                .desired_width(130.0)
+                                .text(""),
+                        );
+                    });
+                });
+                if toggle_play {
+                    if let Some(project) = self.project.as_mut() {
+                        if !project.scenes.is_empty() {
+                            project.playing = !project.playing;
+                            if project.playing {
+                                project.playback_index = project.selected_line.unwrap_or(0);
+                                project.playback_elapsed = 0.0;
+                                project.status = "Проигрывание сцены запущено".to_owned();
+                            } else {
+                                project.status = "Проигрывание приостановлено".to_owned();
+                            }
+                        }
+                    }
+                }
+                if restart_play {
+                    if let Some(project) = self.project.as_mut() {
+                        project.playing = true;
+                        project.playback_index = 0;
+                        project.selected_line = Some(0);
+                        project.playback_elapsed = 0.0;
+                        project.status = "Проигрывание начато с первой реплики".to_owned();
+                    }
+                }
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("TIMELINE").small().strong().color(MUTED));
                     ui.separator();
@@ -756,6 +1031,8 @@ impl eframe::App for EditorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         Self::configure_theme(ctx);
         if self.project.is_some() {
+            self.process_dropped_files(ctx);
+            self.tick_player(ctx);
             self.project_ui(ctx);
         } else {
             self.setup_screen(ctx);
