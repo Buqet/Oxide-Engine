@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fs, path::PathBuf, time::Instant};
 
 use eframe::egui::{self, Align, Color32, FontId, Layout, RichText, Stroke, Vec2};
-use oxide_core::{EditorData, Line, Scenario, Scene};
+use oxide_core::{Character, EditorData, Line, MenuChoice, Scenario, Scene};
 
 const BG: Color32 = Color32::from_rgb(14, 17, 24);
 const PANEL: Color32 = Color32::from_rgb(20, 24, 33);
@@ -19,6 +19,7 @@ const ORANGE: Color32 = Color32::from_rgb(245, 177, 91);
 struct DialogueLine {
     speaker: String,
     text: String,
+    menu: Option<Vec<MenuChoice>>,
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +47,8 @@ struct ProjectSetup {
 struct ProjectState {
     icon: String,
     name: String,
+    start: String,
+    characters: BTreeMap<String, Character>,
     folder: PathBuf,
     scenes: Vec<SceneDocument>,
     scene_positions: BTreeMap<String, [f32; 2]>,
@@ -349,6 +352,8 @@ impl EditorApp {
         self.project = Some(ProjectState {
             icon: self.setup.icon.trim().to_owned(),
             name,
+            start: String::new(),
+            characters: BTreeMap::new(),
             folder: folder.clone(),
             scenes: Vec::new(),
             scene_positions: BTreeMap::new(),
@@ -394,10 +399,16 @@ impl EditorApp {
                             .lines
                             .into_iter()
                             .filter_map(|line| match line {
-                                Line::Dialogue { who, text } => {
-                                    Some(DialogueLine { speaker: who, text })
-                                }
-                                Line::Menu { .. } => None,
+                                Line::Dialogue { who, text } => Some(DialogueLine {
+                                    speaker: who.unwrap_or_default(),
+                                    text,
+                                    menu: None,
+                                }),
+                                Line::Menu { menu } => Some(DialogueLine {
+                                    speaker: String::new(),
+                                    text: String::new(),
+                                    menu: Some(menu),
+                                }),
                             })
                             .collect(),
                     })
@@ -409,6 +420,8 @@ impl EditorApp {
                     } else {
                         scenario.title
                     },
+                    start: scenario.start,
+                    characters: scenario.characters,
                     assets: Self::scan_assets(&folder),
                     scene_positions: scenario.editor.scene_positions,
                     folder,
@@ -432,6 +445,21 @@ impl EditorApp {
         let Some(project) = self.project.as_mut() else {
             return;
         };
+        let scenario = Self::scenario_from_project(project);
+        let file = project.folder.join("project.soml");
+        match scenario
+            .to_soml()
+            .and_then(|source| fs::write(&file, source).map_err(oxide_core::ScenarioError::Io))
+        {
+            Ok(()) => {
+                project.dirty = false;
+                project.status = format!("Сохранено: {}", file.display());
+            }
+            Err(error) => project.status = format!("Ошибка сохранения: {error}"),
+        }
+    }
+
+    fn scenario_from_project(project: &ProjectState) -> Scenario {
         let mut scenes = BTreeMap::new();
         for scene in &project.scenes {
             scenes.insert(
@@ -443,38 +471,34 @@ impl EditorApp {
                     lines: scene
                         .lines
                         .iter()
-                        .map(|line| Line::Dialogue {
-                            who: line.speaker.clone(),
-                            text: line.text.clone(),
+                        .map(|line| match &line.menu {
+                            Some(menu) => Line::Menu { menu: menu.clone() },
+                            None => Line::Dialogue {
+                                who: (!line.speaker.is_empty()).then(|| line.speaker.clone()),
+                                text: line.text.clone(),
+                            },
                         })
                         .collect(),
                 },
             );
         }
-        let scenario = Scenario {
+        Scenario {
             title: project.name.clone(),
-            start: project
-                .scenes
-                .first()
-                .map(|scene| scene.name.clone())
-                .unwrap_or_default(),
+            start: if project.start.is_empty() {
+                project
+                    .scenes
+                    .first()
+                    .map(|scene| scene.name.clone())
+                    .unwrap_or_default()
+            } else {
+                project.start.clone()
+            },
             icon: (!project.icon.is_empty()).then(|| project.icon.clone()),
-            characters: BTreeMap::new(),
+            characters: project.characters.clone(),
             scenes,
             editor: EditorData {
                 scene_positions: project.scene_positions.clone(),
             },
-        };
-        let file = project.folder.join("project.soml");
-        match scenario
-            .to_soml()
-            .and_then(|source| fs::write(&file, source).map_err(oxide_core::ScenarioError::Io))
-        {
-            Ok(()) => {
-                project.dirty = false;
-                project.status = format!("Сохранено: {}", file.display());
-            }
-            Err(error) => project.status = format!("Ошибка сохранения: {error}"),
         }
     }
 
@@ -836,37 +860,89 @@ impl EditorApp {
                     let line_data = self
                         .active_scene()
                         .and_then(|scene| scene.lines.get(line_index))
-                        .map(|line| (line.speaker.clone(), line.text.clone()));
-                    if let Some((mut speaker, mut text)) = line_data {
+                        .map(|line| (line.speaker.clone(), line.text.clone(), line.menu.clone()));
+                    if let Some((mut speaker, mut text, mut menu)) = line_data {
                         ui.label(
                             RichText::new(format!("РЕПЛИКА  {:02}", line_index + 1))
                                 .small()
                                 .strong()
                                 .color(MUTED),
                         );
-                        ui.add_space(8.0);
-                        ui.label(RichText::new("Персонаж").small().color(MUTED));
-                        if ui.text_edit_singleline(&mut speaker).changed() {
-                            if let Some(scene) = self.active_scene_mut() {
-                                scene.lines[line_index].speaker = speaker;
+                        if let Some(menu) = menu.as_mut() {
+                            ui.label(RichText::new("Варианты выбора").small().color(MUTED));
+                            let mut menu_changed = false;
+                            let mut remove_choice = None;
+                            for (choice_index, choice) in menu.iter_mut().enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.label(format!("{}.", choice_index + 1));
+                                    if ui
+                                        .add(
+                                            egui::TextEdit::singleline(&mut choice.text)
+                                                .hint_text("Текст варианта"),
+                                        )
+                                        .changed()
+                                    {
+                                        menu_changed = true;
+                                    }
+                                    if ui
+                                        .add(
+                                            egui::TextEdit::singleline(&mut choice.goto)
+                                                .hint_text("Сцена назначения"),
+                                        )
+                                        .changed()
+                                    {
+                                        menu_changed = true;
+                                    }
+                                    if ui.small_button("Удалить").clicked() {
+                                        remove_choice = Some(choice_index);
+                                    }
+                                });
                             }
-                            if let Some(project) = self.project.as_mut() {
-                                project.dirty = true;
-                                project.status = "Изменён персонаж".to_owned();
+                            if let Some(choice_index) = remove_choice {
+                                menu.remove(choice_index);
+                                menu_changed = true;
                             }
-                        }
-                        ui.add_space(8.0);
-                        ui.label(RichText::new("Текст реплики").small().color(MUTED));
-                        if ui
-                            .add(egui::TextEdit::multiline(&mut text).desired_rows(5))
-                            .changed()
-                        {
-                            if let Some(scene) = self.active_scene_mut() {
-                                scene.lines[line_index].text = text;
+                            if ui.button("＋ Вариант").clicked() {
+                                menu.push(MenuChoice {
+                                    text: "Новый вариант".to_owned(),
+                                    goto: String::new(),
+                                });
+                                menu_changed = true;
                             }
-                            if let Some(project) = self.project.as_mut() {
-                                project.dirty = true;
-                                project.status = "Изменён текст реплики".to_owned();
+                            if menu_changed {
+                                if let Some(scene) = self.active_scene_mut() {
+                                    scene.lines[line_index].menu = Some(menu.clone());
+                                }
+                                if let Some(project) = self.project.as_mut() {
+                                    project.dirty = true;
+                                    project.status = "Изменено меню выбора".to_owned();
+                                }
+                            }
+                        } else {
+                            ui.add_space(8.0);
+                            ui.label(RichText::new("Персонаж").small().color(MUTED));
+                            if ui.text_edit_singleline(&mut speaker).changed() {
+                                if let Some(scene) = self.active_scene_mut() {
+                                    scene.lines[line_index].speaker = speaker;
+                                }
+                                if let Some(project) = self.project.as_mut() {
+                                    project.dirty = true;
+                                    project.status = "Изменён персонаж".to_owned();
+                                }
+                            }
+                            ui.add_space(8.0);
+                            ui.label(RichText::new("Текст реплики").small().color(MUTED));
+                            if ui
+                                .add(egui::TextEdit::multiline(&mut text).desired_rows(5))
+                                .changed()
+                            {
+                                if let Some(scene) = self.active_scene_mut() {
+                                    scene.lines[line_index].text = text;
+                                }
+                                if let Some(project) = self.project.as_mut() {
+                                    project.dirty = true;
+                                    project.status = "Изменён текст реплики".to_owned();
+                                }
                             }
                         }
                     } else {
@@ -1226,24 +1302,36 @@ impl EditorApp {
                 if toggle_play {
                     if let Some(project) = self.project.as_mut() {
                         if !project.scenes.is_empty() {
-                            project.playing = !project.playing;
-                            if project.playing {
-                                project.playback_index = project.selected_line.unwrap_or(0);
-                                project.playback_elapsed = 0.0;
-                                project.status = "Проигрывание сцены запущено".to_owned();
+                            let validation_errors = Self::scenario_from_project(project).validate();
+                            if let Some(error) = validation_errors.first() {
+                                project.playing = false;
+                                project.status = format!("Нельзя запустить сценарий: {error}");
                             } else {
-                                project.status = "Проигрывание приостановлено".to_owned();
+                                project.playing = !project.playing;
+                                if project.playing {
+                                    project.playback_index = project.selected_line.unwrap_or(0);
+                                    project.playback_elapsed = 0.0;
+                                    project.status = "Проигрывание сцены запущено".to_owned();
+                                } else {
+                                    project.status = "Проигрывание приостановлено".to_owned();
+                                }
                             }
                         }
                     }
                 }
                 if restart_play {
                     if let Some(project) = self.project.as_mut() {
-                        project.playing = true;
-                        project.playback_index = 0;
-                        project.selected_line = Some(0);
-                        project.playback_elapsed = 0.0;
-                        project.status = "Проигрывание начато с первой реплики".to_owned();
+                        let validation_errors = Self::scenario_from_project(project).validate();
+                        if let Some(error) = validation_errors.first() {
+                            project.playing = false;
+                            project.status = format!("Нельзя запустить сценарий: {error}");
+                        } else {
+                            project.playing = true;
+                            project.playback_index = 0;
+                            project.selected_line = Some(0);
+                            project.playback_elapsed = 0.0;
+                            project.status = "Проигрывание начато с первой реплики".to_owned();
+                        }
                     }
                 }
                 ui.horizontal(|ui| {
@@ -1254,6 +1342,7 @@ impl EditorApp {
                             scene.lines.push(DialogueLine {
                                 speaker: "Персонаж".to_owned(),
                                 text: "Новая реплика".to_owned(),
+                                menu: None,
                             });
                             let index = scene.lines.len() - 1;
                             if let Some(project) = self.project.as_mut() {
@@ -1266,9 +1355,30 @@ impl EditorApp {
                         }
                     }
                     if ui.button("＋ Выбор").clicked() {
-                        if let Some(project) = self.project.as_mut() {
-                            project.status =
-                                "Меню выбора будет добавлено следующим этапом".to_owned();
+                        if let Some(scene) = self.active_scene_mut() {
+                            if let Some(last_line) = scene.lines.last_mut() {
+                                if let Some(menu) = last_line.menu.as_mut() {
+                                    menu.push(MenuChoice {
+                                        text: "Новый вариант".to_owned(),
+                                        goto: String::new(),
+                                    });
+                                } else {
+                                    scene.lines.push(DialogueLine {
+                                        speaker: String::new(),
+                                        text: String::new(),
+                                        menu: Some(vec![MenuChoice {
+                                            text: "Новый вариант".to_owned(),
+                                            goto: String::new(),
+                                        }]),
+                                    });
+                                }
+                                let index = scene.lines.len() - 1;
+                                if let Some(project) = self.project.as_mut() {
+                                    project.selected_line = Some(index);
+                                    project.dirty = true;
+                                    project.status = "Добавлено меню выбора".to_owned();
+                                }
+                            }
                         }
                     }
                 });
@@ -1286,12 +1396,28 @@ impl EditorApp {
                                 .inner_margin(egui::Margin::symmetric(12, 8));
                             let response = card.show(ui, |ui| {
                                 ui.set_min_width(150.0);
+                                let (kind, title) = if line.menu.is_some() {
+                                    ("ВЫБОР", "Меню выбора")
+                                } else if line.speaker.is_empty() {
+                                    ("ТЕКСТ", "Повествование")
+                                } else {
+                                    ("РЕПЛИКА", line.speaker.as_str())
+                                };
                                 ui.label(
-                                    RichText::new(format!("{:02}  {}", index + 1, line.speaker))
+                                    RichText::new(format!("{:02}  {kind}", index + 1))
                                         .small()
                                         .color(if selected { TEXT } else { ACCENT }),
                                 );
-                                ui.label(RichText::new(&line.text).size(13.0));
+                                ui.label(
+                                    RichText::new(if line.menu.is_some() {
+                                        title
+                                    } else if line.text.is_empty() {
+                                        "Пустой текст"
+                                    } else {
+                                        line.text.as_str()
+                                    })
+                                    .size(13.0),
+                                );
                             });
                             if response.response.interact(egui::Sense::click()).clicked() {
                                 if let Some(project) = self.project.as_mut() {
