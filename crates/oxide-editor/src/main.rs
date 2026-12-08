@@ -49,6 +49,7 @@ struct ProjectState {
     name: String,
     start: String,
     characters: BTreeMap<String, Character>,
+    selected_character: Option<String>,
     folder: PathBuf,
     scenes: Vec<SceneDocument>,
     scene_positions: BTreeMap<String, [f32; 2]>,
@@ -354,6 +355,7 @@ impl EditorApp {
             name,
             start: String::new(),
             characters: BTreeMap::new(),
+            selected_character: None,
             folder: folder.clone(),
             scenes: Vec::new(),
             scene_positions: BTreeMap::new(),
@@ -422,6 +424,7 @@ impl EditorApp {
                     },
                     start: scenario.start,
                     characters: scenario.characters,
+                    selected_character: None,
                     assets: Self::scan_assets(&folder),
                     scene_positions: scenario.editor.scene_positions,
                     folder,
@@ -595,14 +598,20 @@ impl EditorApp {
                         if project.scenes.is_empty() {
                             project.status = "Сначала создай сцену".to_owned();
                         } else {
-                            project.playing = !project.playing;
-                            if project.playing {
-                                project.playback_index = project.selected_line.unwrap_or(0);
-                                project.playback_elapsed = 0.0;
-                                project.selected_line = Some(project.playback_index);
-                                project.status = "Проигрывание сцены запущено".to_owned();
+                            let validation_errors = Self::scenario_from_project(project).validate();
+                            if let Some(error) = validation_errors.first() {
+                                project.playing = false;
+                                project.status = format!("Нельзя запустить сценарий: {error}");
                             } else {
-                                project.status = "Проигрывание приостановлено".to_owned();
+                                project.playing = !project.playing;
+                                if project.playing {
+                                    project.playback_index = project.selected_line.unwrap_or(0);
+                                    project.playback_elapsed = 0.0;
+                                    project.selected_line = Some(project.playback_index);
+                                    project.status = "Проигрывание сцены запущено".to_owned();
+                                } else {
+                                    project.status = "Проигрывание приостановлено".to_owned();
+                                }
                             }
                         }
                     }
@@ -689,6 +698,114 @@ impl EditorApp {
                     project.selected_line = None;
                     project.dirty = true;
                     project.status = "Добавлена новая сцена".to_owned();
+                }
+                ui.add_space(20.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("ПЕРСОНАЖИ").small().strong().color(MUTED));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(project.characters.len().to_string())
+                                .small()
+                                .color(ACCENT),
+                        );
+                    });
+                });
+                ui.add_space(6.0);
+                let character_names = project.characters.keys().cloned().collect::<Vec<_>>();
+                for character_id in &character_names {
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), 30.0],
+                            egui::Button::selectable(
+                                project.selected_character.as_deref() == Some(character_id),
+                                RichText::new(format!("  ●   {character_id}")).size(13.0),
+                            ),
+                        )
+                        .clicked()
+                    {
+                        project.selected_character = Some(character_id.clone());
+                    }
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("＋ Персонаж").clicked() {
+                        let mut index = project.characters.len() + 1;
+                        let character_id = loop {
+                            let candidate = format!("character_{index}");
+                            if !project.characters.contains_key(&candidate) {
+                                break candidate;
+                            }
+                            index += 1;
+                        };
+                        project.characters.insert(
+                            character_id.clone(),
+                            Character {
+                                name: "Новый персонаж".to_owned(),
+                                color: Some(0xFFFFFF),
+                            },
+                        );
+                        project.selected_character = Some(character_id);
+                        project.dirty = true;
+                        project.status = "Добавлен персонаж".to_owned();
+                    }
+                    if project.selected_character.is_some() && ui.button("Удалить").clicked()
+                    {
+                        if let Some(character_id) = project.selected_character.take() {
+                            project.characters.remove(&character_id);
+                            project.dirty = true;
+                            project.status = "Удалён персонаж".to_owned();
+                        }
+                    }
+                });
+                if let Some(selected_character) = project.selected_character.clone() {
+                    if let Some(character) = project.characters.get(&selected_character).cloned() {
+                        let mut character_id = selected_character.clone();
+                        let mut character_name = character.name;
+                        let mut character_color = character
+                            .color
+                            .map(|value| format!("{value:06X}"))
+                            .unwrap_or_else(|| "FFFFFF".to_owned());
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("ID персонажа").small().color(MUTED));
+                        let id_changed = ui.text_edit_singleline(&mut character_id).changed();
+                        ui.label(RichText::new("Имя").small().color(MUTED));
+                        let name_changed = ui.text_edit_singleline(&mut character_name).changed();
+                        ui.label(RichText::new("Цвет RRGGBB").small().color(MUTED));
+                        let color_changed = ui.text_edit_singleline(&mut character_color).changed();
+                        if id_changed || name_changed || color_changed {
+                            let new_id = character_id.trim().to_owned();
+                            if !new_id.is_empty()
+                                && (new_id == selected_character
+                                    || !project.characters.contains_key(&new_id))
+                            {
+                                if new_id != selected_character {
+                                    for scene in &mut project.scenes {
+                                        for line in &mut scene.lines {
+                                            if line.menu.is_none()
+                                                && line.speaker == selected_character
+                                            {
+                                                line.speaker = new_id.clone();
+                                            }
+                                        }
+                                    }
+                                }
+                                project.characters.remove(&selected_character);
+                                project.characters.insert(
+                                    new_id.clone(),
+                                    Character {
+                                        name: character_name,
+                                        color: u32::from_str_radix(
+                                            character_color.trim().trim_start_matches("0x"),
+                                            16,
+                                        )
+                                        .ok(),
+                                    },
+                                );
+                                project.selected_character = Some(new_id);
+                                project.dirty = true;
+                                project.status = "Изменён персонаж".to_owned();
+                            }
+                        }
+                    }
                 }
                 ui.add_space(20.0);
                 ui.horizontal(|ui| {
@@ -1431,8 +1548,14 @@ impl EditorApp {
     }
 
     fn draw_console(&mut self, ctx: &egui::Context) {
+        let diagnostics = self
+            .project
+            .as_ref()
+            .map(|project| Self::scenario_from_project(project).validate())
+            .unwrap_or_default();
+        let console_height = if diagnostics.is_empty() { 32.0 } else { 154.0 };
         egui::TopBottomPanel::bottom("console")
-            .exact_height(32.0)
+            .exact_height(console_height)
             .frame(
                 egui::Frame::NONE
                     .fill(PANEL)
@@ -1440,19 +1563,48 @@ impl EditorApp {
             )
             .show(ctx, |ui| {
                 if let Some(project) = self.project.as_ref() {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("●").color(GREEN));
-                        ui.label(RichText::new("СИСТЕМА").small().strong().color(MUTED));
-                        ui.separator();
-                        ui.label(RichText::new(&project.status).small());
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.label(
-                                RichText::new("project.soml  •  oxide-core")
-                                    .small()
-                                    .color(MUTED),
-                            );
+                    if diagnostics.is_empty() {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("●").color(GREEN));
+                            ui.label(RichText::new("СИСТЕМА").small().strong().color(MUTED));
+                            ui.separator();
+                            ui.label(RichText::new(&project.status).small());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new("Диагностика: ошибок нет")
+                                        .small()
+                                        .color(GREEN),
+                                );
+                            });
                         });
-                    });
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("⚠").color(ORANGE));
+                            ui.label(
+                                RichText::new(format!(
+                                    "ДИАГНОСТИКА • {} ошибок",
+                                    diagnostics.len()
+                                ))
+                                .small()
+                                .strong()
+                                .color(ORANGE),
+                            );
+                            ui.separator();
+                            ui.label(RichText::new(&project.status).small().color(MUTED));
+                        });
+                        ui.add_space(4.0);
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                for (index, error) in diagnostics.iter().enumerate() {
+                                    ui.label(
+                                        RichText::new(format!("{}. {}", index + 1, error))
+                                            .small()
+                                            .color(Color32::from_rgb(255, 190, 120)),
+                                    );
+                                }
+                            });
+                    }
                 }
             });
     }
