@@ -20,6 +20,14 @@ pub struct Scenario {
     #[serde(default)]
     pub characters: std::collections::BTreeMap<String, Character>,
     pub scenes: std::collections::BTreeMap<String, Scene>,
+    #[serde(default)]
+    pub editor: EditorData,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EditorData {
+    #[serde(default)]
+    pub scene_positions: std::collections::BTreeMap<String, [f32; 2]>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -86,6 +94,7 @@ mod tests {
             icon: Some("assets/icon.png".to_owned()),
             characters: std::collections::BTreeMap::new(),
             scenes: std::collections::BTreeMap::new(),
+            editor: EditorData::default(),
         };
 
         let source = scenario.to_soml().expect("serialize scenario");

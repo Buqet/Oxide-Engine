@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fs, path::PathBuf, time::Instant};
 
 use eframe::egui::{self, Align, Color32, FontId, Layout, RichText, Stroke, Vec2};
-use oxide_core::{Line, Scenario, Scene};
+use oxide_core::{EditorData, Line, Scenario, Scene};
 
 const BG: Color32 = Color32::from_rgb(14, 17, 24);
 const PANEL: Color32 = Color32::from_rgb(20, 24, 33);
@@ -48,6 +48,7 @@ struct ProjectState {
     name: String,
     folder: PathBuf,
     scenes: Vec<SceneDocument>,
+    scene_positions: BTreeMap<String, [f32; 2]>,
     assets: Vec<ProjectAsset>,
     selected_scene: usize,
     selected_line: Option<usize>,
@@ -346,6 +347,7 @@ impl EditorApp {
             name,
             folder: folder.clone(),
             scenes: Vec::new(),
+            scene_positions: BTreeMap::new(),
             assets: Self::scan_assets(&folder),
             selected_scene: 0,
             selected_line: None,
@@ -404,6 +406,7 @@ impl EditorApp {
                         scenario.title
                     },
                     assets: Self::scan_assets(&folder),
+                    scene_positions: scenario.editor.scene_positions,
                     folder,
                     scenes,
                     selected_scene: 0,
@@ -454,6 +457,9 @@ impl EditorApp {
             icon: (!project.icon.is_empty()).then(|| project.icon.clone()),
             characters: BTreeMap::new(),
             scenes,
+            editor: EditorData {
+                scene_positions: project.scene_positions.clone(),
+            },
         };
         let file = project.folder.join("project.soml");
         match scenario
@@ -877,6 +883,18 @@ impl EditorApp {
     }
 
     fn draw_graph(&mut self, ctx: &egui::Context) {
+        let (scenes, selected_scene, saved_positions) = match self.project.as_ref() {
+            Some(project) => (
+                project.scenes.clone(),
+                project.selected_scene,
+                project.scene_positions.clone(),
+            ),
+            None => return,
+        };
+        let mut updated_positions = saved_positions.clone();
+        let mut positions_changed = false;
+        let mut clicked_scene = None;
+
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::NONE
@@ -884,16 +902,11 @@ impl EditorApp {
                     .inner_margin(egui::Margin::symmetric(18, 16)),
             )
             .show(ctx, |ui| {
-                let Some(project) = self.project.as_ref() else {
-                    return;
-                };
-                let scenes = project.scenes.clone();
-                let selected_scene = project.selected_scene;
                 ui.horizontal(|ui| {
                     Self::section_title(ui, "Визуальная схема", "Переходы сцен");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("Кликни узел и задай переход в Инспекторе")
+                            RichText::new("Перетаскивай узлы мышью • кликни для инспектора")
                                 .small()
                                 .color(MUTED),
                         );
@@ -924,11 +937,14 @@ impl EditorApp {
                 let positions = scenes
                     .iter()
                     .enumerate()
-                    .map(|(index, _)| {
-                        let column = index % 3;
-                        let row = index / 3;
+                    .map(|(index, scene)| {
+                        let fallback = [(index % 3) as f32 * 270.0, (index / 3) as f32 * 135.0];
+                        let offset = saved_positions
+                            .get(&scene.name)
+                            .copied()
+                            .unwrap_or(fallback);
                         egui::Rect::from_min_size(
-                            origin + Vec2::new(column as f32 * 270.0, row as f32 * 135.0),
+                            origin + Vec2::new(offset[0], offset[1]),
                             node_size,
                         )
                     })
@@ -953,7 +969,6 @@ impl EditorApp {
                         );
                     }
                 }
-                let mut clicked_scene = None;
                 for (index, scene) in scenes.iter().enumerate() {
                     let node = positions[index];
                     let selected = index == selected_scene;
@@ -989,25 +1004,44 @@ impl EditorApp {
                         FontId::proportional(11.0),
                         MUTED,
                     );
-                    if ui
-                        .interact(
-                            node,
-                            ui.id().with(("scene-node", index)),
-                            egui::Sense::click(),
-                        )
-                        .clicked()
-                    {
+                    let response = ui.interact(
+                        node,
+                        ui.id().with(("scene-node", index)),
+                        egui::Sense::click_and_drag(),
+                    );
+                    if response.dragged() {
+                        let fallback = [(index % 3) as f32 * 270.0, (index / 3) as f32 * 135.0];
+                        let current = updated_positions
+                            .get(&scene.name)
+                            .copied()
+                            .unwrap_or(fallback);
+                        let delta = response.drag_delta();
+                        updated_positions.insert(
+                            scene.name.clone(),
+                            [current[0] + delta.x, current[1] + delta.y],
+                        );
+                        positions_changed = true;
+                        ctx.request_repaint();
+                    } else if response.clicked() {
                         clicked_scene = Some(index);
                     }
                 }
-                if let Some(index) = clicked_scene {
-                    if let Some(project) = self.project.as_mut() {
-                        project.selected_scene = index;
-                        project.selected_line = None;
-                        project.status = format!("Выбрана сцена {}", scenes[index].name);
-                    }
-                }
             });
+
+        if let Some(index) = clicked_scene {
+            if let Some(project) = self.project.as_mut() {
+                project.selected_scene = index;
+                project.selected_line = None;
+                project.status = format!("Выбрана сцена {}", scenes[index].name);
+            }
+        }
+        if positions_changed {
+            if let Some(project) = self.project.as_mut() {
+                project.scene_positions = updated_positions;
+                project.dirty = true;
+                project.status = "Изменено расположение узла графа".to_owned();
+            }
+        }
     }
 
     fn draw_preview(&mut self, ctx: &egui::Context) {
