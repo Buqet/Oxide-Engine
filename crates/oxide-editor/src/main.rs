@@ -64,6 +64,8 @@ struct EditorApp {
     setup: ProjectSetup,
     project: Option<ProjectState>,
     graph_mode: bool,
+    graph_zoom: f32,
+    graph_pan: Vec2,
 }
 
 impl Default for EditorApp {
@@ -77,6 +79,8 @@ impl Default for EditorApp {
             },
             project: None,
             graph_mode: false,
+            graph_zoom: 1.0,
+            graph_pan: Vec2::ZERO,
         }
     }
 }
@@ -894,6 +898,9 @@ impl EditorApp {
         let mut updated_positions = saved_positions.clone();
         let mut positions_changed = false;
         let mut clicked_scene = None;
+        let mut graph_zoom = self.graph_zoom;
+        let mut graph_pan = self.graph_pan;
+        let mut reset_view = false;
 
         egui::CentralPanel::default()
             .frame(
@@ -904,11 +911,29 @@ impl EditorApp {
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     Self::section_title(ui, "Визуальная схема", "Переходы сцен");
+                    ui.label(
+                        RichText::new(format!("{}%", (graph_zoom * 100.0).round() as i32))
+                            .small()
+                            .color(MUTED),
+                    );
+                    if ui.small_button("−").clicked() {
+                        graph_zoom = (graph_zoom - 0.1).clamp(0.45, 2.5);
+                    }
+                    if ui.small_button("＋").clicked() {
+                        graph_zoom = (graph_zoom + 0.1).clamp(0.45, 2.5);
+                    }
+                    if ui.small_button("Сбросить вид").clicked() {
+                        graph_zoom = 1.0;
+                        graph_pan = Vec2::ZERO;
+                        reset_view = true;
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("Перетаскивай узлы мышью • кликни для инспектора")
-                                .small()
-                                .color(MUTED),
+                            RichText::new(
+                                "Колесо — масштаб • тащи пустое поле — панорама • тащи узел",
+                            )
+                            .small()
+                            .color(MUTED),
                         );
                     });
                 });
@@ -930,10 +955,28 @@ impl EditorApp {
                     return;
                 }
                 let available = ui.available_size();
-                let (rect, _) = ui.allocate_exact_size(available, egui::Sense::hover());
+                let (rect, canvas_response) =
+                    ui.allocate_exact_size(available, egui::Sense::drag());
+                if canvas_response.dragged() {
+                    graph_pan += canvas_response.drag_delta();
+                    ctx.request_repaint();
+                }
+                if canvas_response.hovered() {
+                    let scroll = ctx.input(|input| input.smooth_scroll_delta.y);
+                    if scroll.abs() > 0.0 {
+                        let old_zoom = graph_zoom;
+                        graph_zoom = (graph_zoom * (1.0 + scroll * 0.0015)).clamp(0.45, 2.5);
+                        if let Some(pointer) = ctx.input(|input| input.pointer.hover_pos()) {
+                            let pointer_local = pointer - rect.left_top();
+                            let world = (pointer_local - graph_pan) / old_zoom;
+                            graph_pan = pointer_local - world * graph_zoom;
+                        }
+                        ctx.request_repaint();
+                    }
+                }
                 let painter = ui.painter_at(rect);
-                let node_size = Vec2::new(220.0, 82.0);
-                let origin = rect.left_top() + Vec2::new(28.0, 28.0);
+                let node_size = Vec2::new(220.0, 82.0) * graph_zoom;
+                let origin = rect.left_top() + graph_pan + Vec2::new(28.0, 28.0);
                 let positions = scenes
                     .iter()
                     .enumerate()
@@ -944,7 +987,7 @@ impl EditorApp {
                             .copied()
                             .unwrap_or(fallback);
                         egui::Rect::from_min_size(
-                            origin + Vec2::new(offset[0], offset[1]),
+                            origin + Vec2::new(offset[0], offset[1]) * graph_zoom,
                             node_size,
                         )
                     })
@@ -958,14 +1001,17 @@ impl EditorApp {
                         let to = positions[target];
                         let start = egui::pos2(from.right(), from.center().y);
                         let end = egui::pos2(to.left(), to.center().y);
-                        painter.line_segment([start, end], Stroke::new(2.0_f32, ACCENT));
                         painter.line_segment(
-                            [end, end + Vec2::new(-10.0, -6.0)],
-                            Stroke::new(2.0_f32, ACCENT),
+                            [start, end],
+                            Stroke::new((2.0_f32 * graph_zoom).max(1.0), ACCENT),
                         );
                         painter.line_segment(
-                            [end, end + Vec2::new(-10.0, 6.0)],
-                            Stroke::new(2.0_f32, ACCENT),
+                            [end, end + Vec2::new(-10.0, -6.0) * graph_zoom],
+                            Stroke::new((2.0_f32 * graph_zoom).max(1.0), ACCENT),
+                        );
+                        painter.line_segment(
+                            [end, end + Vec2::new(-10.0, 6.0) * graph_zoom],
+                            Stroke::new((2.0_f32 * graph_zoom).max(1.0), ACCENT),
                         );
                     }
                 }
@@ -980,28 +1026,28 @@ impl EditorApp {
                         egui::StrokeKind::Inside,
                     );
                     painter.text(
-                        node.left_top() + Vec2::new(16.0, 15.0),
+                        node.left_top() + Vec2::new(16.0, 15.0) * graph_zoom,
                         egui::Align2::LEFT_TOP,
                         "SCENE",
-                        FontId::proportional(11.0),
+                        FontId::proportional(11.0 * graph_zoom),
                         ACCENT,
                     );
                     painter.text(
-                        node.left_top() + Vec2::new(16.0, 36.0),
+                        node.left_top() + Vec2::new(16.0, 36.0) * graph_zoom,
                         egui::Align2::LEFT_TOP,
                         &scene.name,
-                        FontId::proportional(16.0),
+                        FontId::proportional(16.0 * graph_zoom),
                         TEXT,
                     );
                     painter.text(
-                        node.left_bottom() + Vec2::new(16.0, -12.0),
+                        node.left_bottom() + Vec2::new(16.0, -12.0) * graph_zoom,
                         egui::Align2::LEFT_BOTTOM,
                         if scene.next_scene.is_empty() {
                             "нет перехода"
                         } else {
                             "→ переход настроен"
                         },
-                        FontId::proportional(11.0),
+                        FontId::proportional(11.0 * graph_zoom),
                         MUTED,
                     );
                     let response = ui.interact(
@@ -1015,7 +1061,7 @@ impl EditorApp {
                             .get(&scene.name)
                             .copied()
                             .unwrap_or(fallback);
-                        let delta = response.drag_delta();
+                        let delta = response.drag_delta() / graph_zoom;
                         updated_positions.insert(
                             scene.name.clone(),
                             [current[0] + delta.x, current[1] + delta.y],
@@ -1028,6 +1074,13 @@ impl EditorApp {
                 }
             });
 
+        if reset_view {
+            self.graph_zoom = 1.0;
+            self.graph_pan = Vec2::ZERO;
+        } else {
+            self.graph_zoom = graph_zoom;
+            self.graph_pan = graph_pan;
+        }
         if let Some(index) = clicked_scene {
             if let Some(project) = self.project.as_mut() {
                 project.selected_scene = index;
