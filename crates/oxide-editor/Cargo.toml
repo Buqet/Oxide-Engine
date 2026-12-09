@@ -6,5 +6,5 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-eframe = "0.33"
+makepad-widgets = { git = "https://github.com/makepad/makepad.git", package = "makepad-widgets", default-features = false }
 oxide-core = { path = "../oxide-core" }
