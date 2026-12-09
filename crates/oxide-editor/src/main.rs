@@ -141,9 +141,21 @@ impl EditorApp {
 
     fn setup_screen(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(BG))
+            .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
                 let available = ui.available_size();
+                let background_rect = ui.max_rect();
+                egui::Image::new(egui::include_image!(
+                    "../resources/start-background.png"
+                ))
+                .fit_to_exact_size(background_rect.size())
+                .tint(Color32::from_white_alpha(92))
+                .paint_at(ui, background_rect);
+                ui.painter_at(background_rect).rect_filled(
+                    background_rect,
+                    0.0,
+                    Color32::from_black_alpha(178),
+                );
                 let library_width = 560.0_f32.min(available.x * 0.48);
                 let brand_width = (available.x - library_width - 1.0).max(0.0);
                 ui.horizontal(|ui| {
@@ -204,7 +216,11 @@ impl EditorApp {
                     );
                     ui.separator();
                     let library_rect = ui.available_rect_before_wrap();
-                    ui.painter_at(library_rect).rect_filled(library_rect, 0.0, PANEL);
+                    ui.painter_at(library_rect).rect_filled(
+                        library_rect,
+                        0.0,
+                        Color32::from_rgba_premultiplied(17, 17, 17, 214),
+                    );
                     ui.allocate_ui_with_layout(
                         Vec2::new(library_width, available.y),
                         Layout::top_down(Align::Min),
