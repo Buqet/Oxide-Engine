@@ -69,6 +69,7 @@ struct ProjectState {
 struct EditorApp {
     setup: ProjectSetup,
     project: Option<ProjectState>,
+    show_project_form: bool,
     graph_mode: bool,
     graph_zoom: f32,
     graph_pan: Vec2,
@@ -84,6 +85,7 @@ impl Default for EditorApp {
                 error: String::new(),
             },
             project: None,
+            show_project_form: false,
             graph_mode: false,
             graph_zoom: 1.0,
             graph_pan: Vec2::ZERO,
@@ -128,63 +130,80 @@ impl EditorApp {
             .frame(egui::Frame::NONE.fill(BG))
             .show(ctx, |ui| {
                 let available = ui.available_size();
+                let library_width = 560.0_f32.min(available.x * 0.48);
+                let brand_width = (available.x - library_width - 1.0).max(0.0);
                 ui.horizontal(|ui| {
-                    let left_width = (available.x * 0.43).clamp(420.0, 620.0);
                     ui.allocate_ui_with_layout(
-                        Vec2::new(left_width, available.y),
+                        Vec2::new(brand_width, available.y),
                         Layout::top_down(Align::Min),
                         |ui| {
-                            ui.add_space((available.y * 0.25).clamp(120.0, 220.0));
-                            ui.add(
-                                egui::Image::new(egui::include_image!("../resources/icon.png"))
-                                    .fit_to_exact_size(Vec2::splat(118.0)),
-                            );
-                            ui.add_space(8.0);
-                            ui.label(RichText::new("O X I D E").strong().size(30.0).color(TEXT));
-                            ui.label(
-                                RichText::new("V I S U A L   N O V E L   S T U D I O")
-                                    .small()
-                                    .color(MUTED),
-                            );
-                            ui.add_space(24.0);
-                            ui.label(
-                                RichText::new(
-                                    "Собирайте визуальные новеллы из сцен, реплик и выборов.\nВесь сюжет виден на одном графе.",
-                                )
-                                .color(MUTED),
-                            );
-                            ui.add_space(24.0);
+                            ui.add_space(248.0_f32.min((available.y - 340.0).max(80.0)));
                             ui.horizontal(|ui| {
-                                if ui
-                                    .add_sized(
-                                        [160.0, 36.0],
-                                        egui::Button::new(RichText::new("＋  Новый проект").color(BG))
-                                            .fill(TEXT),
+                                ui.add_space(82.0);
+                                ui.vertical(|ui| {
+                                ui.add(
+                                    egui::Image::new(egui::include_image!("../resources/icon.png"))
+                                        .fit_to_exact_size(Vec2::splat(104.0)),
+                                );
+                                ui.add_space(18.0);
+                                ui.label(RichText::new("O X I D E").strong().size(60.0).color(TEXT));
+                                ui.label(
+                                    RichText::new("V I S U A L   N O V E L   S T U D I O")
+                                        .size(11.0)
+                                        .color(MUTED),
+                                );
+                                ui.add_space(6.0);
+                                ui.add_space(18.0);
+                                ui.label(
+                                    RichText::new(
+                                        "Собирайте визуальные новеллы из сцен, реплик и\nвыборов. Весь сюжет виден на одном графе.",
                                     )
-                                    .clicked()
-                                {
-                                    self.setup.error.clear();
-                                    self.setup.name = "Новая новелла".to_owned();
-                                }
-                                if ui
-                                    .add_sized([170.0, 36.0], egui::Button::new("Открыть проект…"))
-                                    .clicked()
-                                {
-                                    self.open_project();
-                                }
+                                    .size(16.0)
+                                    .color(MUTED),
+                                );
+                                ui.add_space(10.0);
+                                ui.horizontal(|ui| {
+                                    if ui
+                                        .add_sized(
+                                            [160.0, 56.0],
+                                            egui::Button::new(
+                                                RichText::new("＋   Новый проект").color(BG),
+                                            )
+                                            .fill(TEXT),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.setup.error.clear();
+                                        self.setup.name = "Новая новелла".to_owned();
+                                        self.show_project_form = true;
+                                    }
+                                    if ui
+                                        .add_sized([170.0, 56.0], egui::Button::new("Открыть проект…"))
+                                        .clicked()
+                                    {
+                                        self.setup.error.clear();
+                                        self.show_project_form = true;
+                                    }
+                                });
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("SOML • oxide-core").monospace().small().color(MUTED));
+                                });
                             });
-                            ui.add_space(22.0);
-                            ui.label(RichText::new("SOML  •  oxide-core").monospace().small().color(MUTED));
                         },
                     );
                     ui.separator();
+                    let library_rect = ui.available_rect_before_wrap();
+                    ui.painter_at(library_rect).rect_filled(library_rect, 0.0, PANEL);
                     ui.allocate_ui_with_layout(
-                        Vec2::new((available.x - left_width - 1.0).max(360.0), available.y),
+                        Vec2::new(library_width, available.y),
                         Layout::top_down(Align::Min),
                         |ui| {
-                            ui.add_space(58.0);
-                            ui.label(RichText::new("НЕДАВНИЕ ПРОЕКТЫ").small().strong().color(MUTED));
-                            ui.add_space(10.0);
+                            ui.add_space(64.0);
+                            ui.horizontal(|ui| {
+                                ui.add_space(52.0);
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new("НЕДАВНИЕ ПРОЕКТЫ").small().strong().color(MUTED));
+                            ui.add_space(12.0);
                             for (name, path, when) in [
                                 ("Лес без названия", "~/novels/forest/project.soml", "сегодня"),
                                 ("Письма к Анне", "~/novels/letters/project.soml", "вчера"),
@@ -194,24 +213,32 @@ impl EditorApp {
                                     .fill(CARD)
                                     .stroke(Stroke::new(1.0_f32, BORDER))
                                     .corner_radius(8.0)
-                                    .inner_margin(egui::Margin::symmetric(12, 10))
+                                    .inner_margin(10.0)
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
-                                            ui.label(RichText::new("◉").size(18.0).color(TEXT));
+                                            egui::Frame::NONE
+                                                .fill(BG)
+                                                .stroke(Stroke::new(1.0_f32, BORDER))
+                                                .corner_radius(6.0)
+                                                .inner_margin(10.0)
+                                                .show(ui, |ui| {
+                                                    ui.add_sized([34.0, 34.0], egui::Label::new(RichText::new("◉").size(16.0).color(TEXT)));
+                                                });
+                                            ui.add_space(2.0);
                                             ui.vertical(|ui| {
-                                                ui.label(RichText::new(name).size(12.0));
+                                                ui.label(RichText::new(name).size(12.0).color(TEXT));
                                                 ui.label(RichText::new(path).monospace().small().color(MUTED));
                                             });
                                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                ui.label(RichText::new(when).small().color(MUTED));
+                                                ui.label(RichText::new(when).monospace().small().color(MUTED));
                                             });
                                         });
                                     });
-                                ui.add_space(8.0);
+                                ui.add_space(12.0);
                             }
-                            ui.add_space(14.0);
+                            ui.add_space(4.0);
                             ui.label(RichText::new("ШАБЛОНЫ").small().strong().color(MUTED));
-                            ui.add_space(10.0);
+                            ui.add_space(12.0);
                             ui.horizontal(|ui| {
                                 for (title, description) in [
                                     ("Пустой проект", "Одна сцена и один персонаж."),
@@ -223,48 +250,87 @@ impl EditorApp {
                                         .corner_radius(8.0)
                                         .inner_margin(14.0)
                                         .show(ui, |ui| {
-                                            ui.set_min_width(170.0);
-                                            ui.label(RichText::new(title).size(11.0));
+                                            ui.set_min_size(Vec2::new(205.0, 92.0));
+                                            ui.label(RichText::new(title).size(11.0).color(TEXT));
+                                            ui.add_space(8.0);
                                             ui.label(RichText::new(description).small().color(MUTED));
                                         });
                                 }
                             });
-                            ui.add_space(24.0);
-                            egui::Frame::NONE
-                                .fill(PANEL)
-                                .stroke(Stroke::new(1.0_f32, BORDER))
-                                .corner_radius(8.0)
-                                .inner_margin(18.0)
-                                .show(ui, |ui| {
-                                    Self::section_title(ui, "Проект", "Создать новый");
-                                    ui.add_space(12.0);
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new("Название").small().color(MUTED));
-                                        ui.add(egui::TextEdit::singleline(&mut self.setup.name).hint_text("Моя новелла"));
-                                    });
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new("Папка").small().color(MUTED));
-                                        ui.add(egui::TextEdit::singleline(&mut self.setup.folder).hint_text("~/novels/my-novel"));
-                                    });
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new("Иконка").small().color(MUTED));
-                                        ui.add(egui::TextEdit::singleline(&mut self.setup.icon).hint_text("assets/icon.png — необязательно"));
-                                    });
-                                    if !self.setup.error.is_empty() {
-                                        ui.colored_label(ORANGE, &self.setup.error);
-                                    }
-                                    ui.add_space(6.0);
-                                    if ui
-                                        .add_sized([ui.available_width(), 36.0], egui::Button::new(RichText::new("Создать пустой проект").color(BG)).fill(TEXT))
-                                        .clicked()
-                                    {
-                                        self.create_project();
-                                    }
+                            ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                                ui.label(RichText::new("SOML • oxide-core").monospace().small().color(MUTED));
+                            });
                                 });
+                            });
                         },
                     );
                 });
             });
+
+        if self.show_project_form && self.project.is_none() {
+            let mut form_open = true;
+            egui::Window::new("Проект")
+                .open(&mut form_open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(520.0)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(PANEL)
+                        .stroke(Stroke::new(1.0_f32, BORDER))
+                        .corner_radius(8.0)
+                        .inner_margin(20.0),
+                )
+                .show(ctx, |ui| {
+                    Self::section_title(ui, "Проект", "Создать или открыть");
+                    ui.add_space(12.0);
+                    ui.label(RichText::new("Название").small().color(MUTED));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.setup.name).hint_text("Моя новелла"),
+                    );
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Папка проекта").small().color(MUTED));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.setup.folder)
+                            .hint_text("~/novels/my-novel"),
+                    );
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("Иконка проекта").small().color(MUTED));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.setup.icon)
+                            .hint_text("assets/icon.png — необязательно"),
+                    );
+                    if !self.setup.error.is_empty() {
+                        ui.add_space(6.0);
+                        ui.colored_label(ORANGE, &self.setup.error);
+                    }
+                    ui.add_space(14.0);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_sized(
+                                [ui.available_width() * 0.5 - 4.0, 36.0],
+                                egui::Button::new(RichText::new("Создать проект").color(BG))
+                                    .fill(TEXT),
+                            )
+                            .clicked()
+                        {
+                            self.create_project();
+                        }
+                        if ui
+                            .add_sized(
+                                [ui.available_width(), 36.0],
+                                egui::Button::new("Открыть project.soml"),
+                            )
+                            .clicked()
+                        {
+                            self.open_project();
+                        }
+                    });
+                });
+            if !form_open || self.project.is_some() {
+                self.show_project_form = false;
+            }
+        }
     }
 
     fn scan_assets(folder: &PathBuf) -> Vec<ProjectAsset> {
