@@ -3,17 +3,19 @@ use std::{collections::BTreeMap, fs, path::PathBuf, time::Instant};
 use eframe::egui::{self, Align, Color32, FontId, Layout, RichText, Stroke, Vec2};
 use oxide_core::{Character, EditorData, Line, MenuChoice, Scenario, Scene};
 
-const BG: Color32 = Color32::from_rgb(14, 17, 24);
-const PANEL: Color32 = Color32::from_rgb(20, 24, 33);
-const PANEL_ALT: Color32 = Color32::from_rgb(25, 30, 41);
-const CARD: Color32 = Color32::from_rgb(30, 36, 49);
-const BORDER: Color32 = Color32::from_rgb(52, 61, 78);
-const TEXT: Color32 = Color32::from_rgb(229, 235, 246);
-const MUTED: Color32 = Color32::from_rgb(145, 157, 178);
-const ACCENT: Color32 = Color32::from_rgb(92, 177, 255);
-const ACCENT_DARK: Color32 = Color32::from_rgb(35, 87, 134);
-const GREEN: Color32 = Color32::from_rgb(99, 210, 157);
-const ORANGE: Color32 = Color32::from_rgb(245, 177, 91);
+// Палитра перенесена из Makepad-концепта app.rs: почти чёрный фон,
+// графитовые панели и один акцент — белый.
+const BG: Color32 = Color32::from_rgb(10, 10, 10);
+const PANEL: Color32 = Color32::from_rgb(17, 17, 17);
+const PANEL_ALT: Color32 = Color32::from_rgb(24, 24, 24);
+const CARD: Color32 = Color32::from_rgb(24, 24, 24);
+const BORDER: Color32 = Color32::from_rgb(38, 38, 38);
+const TEXT: Color32 = Color32::from_rgb(245, 245, 245);
+const MUTED: Color32 = Color32::from_rgb(163, 163, 163);
+const ACCENT: Color32 = Color32::from_rgb(245, 245, 245);
+const ACCENT_DARK: Color32 = Color32::from_rgb(58, 58, 58);
+const GREEN: Color32 = Color32::from_rgb(245, 245, 245);
+const ORANGE: Color32 = Color32::from_rgb(190, 190, 190);
 
 #[derive(Debug, Clone)]
 struct DialogueLine {
@@ -92,8 +94,8 @@ impl Default for EditorApp {
 impl EditorApp {
     fn configure_theme(ctx: &egui::Context) {
         let mut style = (*ctx.style()).clone();
-        style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-        style.spacing.button_padding = Vec2::new(11.0, 7.0);
+        style.spacing.item_spacing = Vec2::new(8.0, 6.0);
+        style.spacing.button_padding = Vec2::new(12.0, 7.0);
         style.visuals = egui::Visuals::dark();
         style.visuals.panel_fill = PANEL;
         style.visuals.window_fill = PANEL;
@@ -104,18 +106,18 @@ impl EditorApp {
         style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, MUTED);
         style.visuals.widgets.inactive.bg_fill = CARD;
         style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, TEXT);
-        style.visuals.widgets.hovered.bg_fill = ACCENT_DARK;
+        style.visuals.widgets.hovered.bg_fill = Color32::from_rgb(34, 34, 34);
         style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
-        style.visuals.widgets.active.bg_fill = ACCENT;
-        style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-        style.visuals.selection.bg_fill = ACCENT_DARK;
+        style.visuals.widgets.active.bg_fill = TEXT;
+        style.visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, BG);
+        style.visuals.selection.bg_fill = Color32::from_rgb(48, 48, 48);
         style.visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
         ctx.set_style(style);
     }
 
     fn section_title(ui: &mut egui::Ui, eyebrow: &str, title: &str) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(eyebrow.to_uppercase()).small().color(ACCENT));
+            ui.label(RichText::new(eyebrow.to_uppercase()).small().color(MUTED));
             ui.add_space(4.0);
             ui.label(RichText::new(title).strong().size(16.0));
         });
@@ -125,92 +127,138 @@ impl EditorApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(BG))
             .show(ctx, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(75.0);
-                    ui.label(RichText::new("◈").size(64.0).color(ACCENT));
-                    ui.label(RichText::new("OXIDE").strong().size(30.0).color(TEXT));
-                    ui.label(RichText::new("VISUAL NOVEL STUDIO").small().color(MUTED));
-                    ui.add_space(34.0);
+                let available = ui.available_size();
+                ui.horizontal(|ui| {
+                    let left_width = (available.x * 0.43).clamp(420.0, 620.0);
                     ui.allocate_ui_with_layout(
-                        Vec2::new(510.0, 420.0),
+                        Vec2::new(left_width, available.y),
                         Layout::top_down(Align::Min),
                         |ui| {
+                            ui.add_space((available.y * 0.25).clamp(120.0, 220.0));
+                            ui.label(RichText::new("◈").size(58.0).color(TEXT));
+                            ui.add_space(8.0);
+                            ui.label(RichText::new("O X I D E").strong().size(30.0).color(TEXT));
+                            ui.label(
+                                RichText::new("V I S U A L   N O V E L   S T U D I O")
+                                    .small()
+                                    .color(MUTED),
+                            );
+                            ui.add_space(24.0);
+                            ui.label(
+                                RichText::new(
+                                    "Собирайте визуальные новеллы из сцен, реплик и выборов.\nВесь сюжет виден на одном графе.",
+                                )
+                                .color(MUTED),
+                            );
+                            ui.add_space(24.0);
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add_sized(
+                                        [160.0, 36.0],
+                                        egui::Button::new(RichText::new("＋  Новый проект").color(BG))
+                                            .fill(TEXT),
+                                    )
+                                    .clicked()
+                                {
+                                    self.setup.error.clear();
+                                    self.setup.name = "Новая новелла".to_owned();
+                                }
+                                if ui
+                                    .add_sized([170.0, 36.0], egui::Button::new("Открыть проект…"))
+                                    .clicked()
+                                {
+                                    self.open_project();
+                                }
+                            });
+                            ui.add_space(22.0);
+                            ui.label(RichText::new("SOML  •  oxide-core").monospace().small().color(MUTED));
+                        },
+                    );
+                    ui.separator();
+                    ui.allocate_ui_with_layout(
+                        Vec2::new((available.x - left_width - 1.0).max(360.0), available.y),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.add_space(58.0);
+                            ui.label(RichText::new("НЕДАВНИЕ ПРОЕКТЫ").small().strong().color(MUTED));
+                            ui.add_space(10.0);
+                            for (name, path, when) in [
+                                ("Лес без названия", "~/novels/forest/project.soml", "сегодня"),
+                                ("Письма к Анне", "~/novels/letters/project.soml", "вчера"),
+                                ("Тихий причал", "~/novels/pier/project.soml", "3 дня назад"),
+                            ] {
+                                egui::Frame::NONE
+                                    .fill(CARD)
+                                    .stroke(Stroke::new(1.0_f32, BORDER))
+                                    .corner_radius(8.0)
+                                    .inner_margin(egui::Margin::symmetric(12, 10))
+                                    .show(ui, |ui| {
+                                        ui.horizontal(|ui| {
+                                            ui.label(RichText::new("◉").size(18.0).color(TEXT));
+                                            ui.vertical(|ui| {
+                                                ui.label(RichText::new(name).size(12.0));
+                                                ui.label(RichText::new(path).monospace().small().color(MUTED));
+                                            });
+                                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                ui.label(RichText::new(when).small().color(MUTED));
+                                            });
+                                        });
+                                    });
+                                ui.add_space(8.0);
+                            }
+                            ui.add_space(14.0);
+                            ui.label(RichText::new("ШАБЛОНЫ").small().strong().color(MUTED));
+                            ui.add_space(10.0);
+                            ui.horizontal(|ui| {
+                                for (title, description) in [
+                                    ("Пустой проект", "Одна сцена и один персонаж."),
+                                    ("Новелла с выбором", "Три сцены и ветвление на двоих."),
+                                ] {
+                                    egui::Frame::NONE
+                                        .fill(CARD)
+                                        .stroke(Stroke::new(1.0_f32, BORDER))
+                                        .corner_radius(8.0)
+                                        .inner_margin(14.0)
+                                        .show(ui, |ui| {
+                                            ui.set_min_width(170.0);
+                                            ui.label(RichText::new(title).size(11.0));
+                                            ui.label(RichText::new(description).small().color(MUTED));
+                                        });
+                                }
+                            });
+                            ui.add_space(24.0);
                             egui::Frame::NONE
                                 .fill(PANEL)
                                 .stroke(Stroke::new(1.0_f32, BORDER))
-                                .corner_radius(12.0)
-                                .inner_margin(egui::Margin::symmetric(28, 24))
+                                .corner_radius(8.0)
+                                .inner_margin(18.0)
                                 .show(ui, |ui| {
-                                    Self::section_title(ui, "Начало работы", "Создать проект");
-                                    ui.label(
-                                        RichText::new("Новый проект начинается с чистого листа.")
-                                            .color(MUTED),
-                                    );
-                                    ui.add_space(22.0);
-                                    ui.label(RichText::new("Иконка проекта").small().color(MUTED));
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut self.setup.icon)
-                                            .hint_text("assets/icon.png — необязательно"),
-                                    );
-                                    ui.add_space(10.0);
-                                    ui.label(
-                                        RichText::new("Название проекта").small().color(MUTED),
-                                    );
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut self.setup.name)
-                                            .hint_text("Например, Моя новелла"),
-                                    );
-                                    ui.add_space(10.0);
-                                    ui.label(RichText::new("Папка проекта").small().color(MUTED));
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut self.setup.folder)
-                                            .hint_text("C:\\Games\\MyNovel"),
-                                    );
-                                    ui.label(
-                                        RichText::new("В папке будет создан файл project.soml")
-                                            .small()
-                                            .color(MUTED),
-                                    );
-                                    ui.add_space(18.0);
+                                    Self::section_title(ui, "Проект", "Создать новый");
+                                    ui.add_space(12.0);
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("Название").small().color(MUTED));
+                                        ui.add(egui::TextEdit::singleline(&mut self.setup.name).hint_text("Моя новелла"));
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("Папка").small().color(MUTED));
+                                        ui.add(egui::TextEdit::singleline(&mut self.setup.folder).hint_text("~/novels/my-novel"));
+                                    });
+                                    ui.horizontal(|ui| {
+                                        ui.label(RichText::new("Иконка").small().color(MUTED));
+                                        ui.add(egui::TextEdit::singleline(&mut self.setup.icon).hint_text("assets/icon.png — необязательно"));
+                                    });
                                     if !self.setup.error.is_empty() {
-                                        ui.colored_label(
-                                            Color32::from_rgb(255, 122, 122),
-                                            &self.setup.error,
-                                        );
-                                        ui.add_space(8.0);
+                                        ui.colored_label(ORANGE, &self.setup.error);
                                     }
+                                    ui.add_space(6.0);
                                     if ui
-                                        .add_sized(
-                                            [ui.available_width(), 38.0],
-                                            egui::Button::new(
-                                                RichText::new("Создать пустой проект").strong(),
-                                            )
-                                            .fill(ACCENT_DARK),
-                                        )
+                                        .add_sized([ui.available_width(), 36.0], egui::Button::new(RichText::new("Создать пустой проект").color(BG)).fill(TEXT))
                                         .clicked()
                                     {
                                         self.create_project();
                                     }
-                                    ui.add_space(10.0);
-                                    if ui
-                                        .add_sized(
-                                            [ui.available_width(), 34.0],
-                                            egui::Button::new("Открыть существующий проект"),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.open_project();
-                                    }
                                 });
                         },
-                    );
-                    ui.add_space(18.0);
-                    ui.label(
-                        RichText::new(
-                            "Проект сохраняется в открытом формате SOML через oxide-core",
-                        )
-                        .small()
-                        .color(MUTED),
                     );
                 });
             });
@@ -1196,41 +1244,47 @@ impl EditorApp {
                         let end = egui::pos2(to.left(), to.center().y);
                         painter.line_segment(
                             [start, end],
-                            Stroke::new((2.0_f32 * graph_zoom).max(1.0), ACCENT),
+                            Stroke::new((1.0_f32 * graph_zoom).max(1.0), MUTED),
                         );
                         painter.line_segment(
                             [end, end + Vec2::new(-10.0, -6.0) * graph_zoom],
-                            Stroke::new((2.0_f32 * graph_zoom).max(1.0), ACCENT),
+                            Stroke::new((1.0_f32 * graph_zoom).max(1.0), MUTED),
                         );
                         painter.line_segment(
                             [end, end + Vec2::new(-10.0, 6.0) * graph_zoom],
-                            Stroke::new((2.0_f32 * graph_zoom).max(1.0), ACCENT),
+                            Stroke::new((1.0_f32 * graph_zoom).max(1.0), MUTED),
                         );
                     }
                 }
                 for (index, scene) in scenes.iter().enumerate() {
                     let node = positions[index];
                     let selected = index == selected_scene;
-                    painter.rect_filled(node, 9.0, if selected { ACCENT_DARK } else { CARD });
+                    painter.rect_filled(node, 6.0, if selected { TEXT } else { CARD });
                     painter.rect_stroke(
                         node,
-                        9.0,
-                        Stroke::new(1.0_f32, if selected { ACCENT } else { BORDER }),
+                        6.0,
+                        Stroke::new(1.0_f32, if selected { TEXT } else { BORDER }),
                         egui::StrokeKind::Inside,
                     );
+                    let node_text = if selected { BG } else { TEXT };
+                    let node_muted = if selected {
+                        Color32::from_rgb(64, 64, 64)
+                    } else {
+                        MUTED
+                    };
                     painter.text(
                         node.left_top() + Vec2::new(16.0, 15.0) * graph_zoom,
                         egui::Align2::LEFT_TOP,
                         "SCENE",
                         FontId::proportional(11.0 * graph_zoom),
-                        ACCENT,
+                        node_muted,
                     );
                     painter.text(
                         node.left_top() + Vec2::new(16.0, 36.0) * graph_zoom,
                         egui::Align2::LEFT_TOP,
                         &scene.name,
                         FontId::proportional(16.0 * graph_zoom),
-                        TEXT,
+                        node_text,
                     );
                     painter.text(
                         node.left_bottom() + Vec2::new(16.0, -12.0) * graph_zoom,
@@ -1241,7 +1295,7 @@ impl EditorApp {
                             "→ переход настроен"
                         },
                         FontId::proportional(11.0 * graph_zoom),
-                        MUTED,
+                        node_muted,
                     );
                     let response = ui.interact(
                         node,
