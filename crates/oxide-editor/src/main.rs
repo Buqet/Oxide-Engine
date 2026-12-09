@@ -25,7 +25,7 @@ script_mod! {
                             flow: Right
                             spacing: 18
                             padding: Inset{left: 20 right: 20 top: 10 bottom: 10}
-                            align: CenterV
+                            align: VCenter
                             draw_bg.color: #171d29
 
                             oxide_title := Label{
@@ -114,7 +114,7 @@ script_mod! {
                                     width: Fill
                                     height: 36
                                     flow: Right
-                                    align: CenterV
+                                    align: VCenter
                                     Label{
                                         text: "ВИЗУАЛЬНАЯ СХЕМА   Переходы сцен"
                                         draw_text.text_style.font_size: 16
@@ -211,7 +211,7 @@ script_mod! {
                             flow: Right
                             spacing: 8
                             padding: 16
-                            align: CenterV
+                            align: VCenter
                             draw_bg.color: #171d29
                             Label{text: "●" draw_text.color: #63d29d}
                             Label{text: "СИСТЕМА" draw_text.color: #929db2}
