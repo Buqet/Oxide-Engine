@@ -125,6 +125,20 @@ impl EditorApp {
         });
     }
 
+    fn project_icon(ui: &mut egui::Ui) {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(56.0), egui::Sense::hover());
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 6.0, BG);
+        painter.rect_stroke(
+            rect,
+            6.0,
+            Stroke::new(1.0_f32, BORDER),
+            egui::StrokeKind::Inside,
+        );
+        painter.circle_stroke(rect.center(), 11.0, Stroke::new(2.0_f32, TEXT));
+        painter.circle_filled(rect.center(), 3.0, TEXT);
+    }
+
     fn setup_screen(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(BG))
@@ -137,38 +151,35 @@ impl EditorApp {
                         Vec2::new(brand_width, available.y),
                         Layout::top_down(Align::Min),
                         |ui| {
-                            ui.add_space(248.0_f32.min((available.y - 340.0).max(80.0)));
+                            ui.add_space(((available.y - 330.0) * 0.5).max(0.0));
                             ui.horizontal(|ui| {
                                 ui.add_space(82.0);
                                 ui.vertical(|ui| {
-                                ui.add(
-                                    egui::Image::new(egui::include_image!("../resources/icon.png"))
-                                        .fit_to_exact_size(Vec2::splat(104.0)),
-                                );
-                                ui.add_space(18.0);
-                                ui.label(RichText::new("O X I D E").strong().size(60.0).color(TEXT));
-                                ui.label(
-                                    RichText::new("V I S U A L   N O V E L   S T U D I O")
-                                        .size(11.0)
+                                    ui.add(
+                                        egui::Image::new(egui::include_image!("../resources/icon.png"))
+                                            .fit_to_exact_size(Vec2::splat(96.0)),
+                                    );
+                                    ui.add_space(16.0);
+                                    ui.label(RichText::new("O X I D E").strong().size(50.0).color(TEXT));
+                                    ui.label(
+                                        RichText::new("V I S U A L   N O V E L   S T U D I O")
+                                            .size(10.0)
+                                            .color(MUTED),
+                                    );
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        RichText::new(
+                                            "Собирайте визуальные новеллы из сцен, реплик и\nвыборов. Весь сюжет виден на одном графе.",
+                                        )
+                                        .size(14.0)
                                         .color(MUTED),
-                                );
-                                ui.add_space(6.0);
-                                ui.add_space(18.0);
-                                ui.label(
-                                    RichText::new(
-                                        "Собирайте визуальные новеллы из сцен, реплик и\nвыборов. Весь сюжет виден на одном графе.",
-                                    )
-                                    .size(16.0)
-                                    .color(MUTED),
-                                );
-                                ui.add_space(10.0);
+                                    );
+                                    ui.add_space(6.0);
                                 ui.horizontal(|ui| {
                                     if ui
                                         .add_sized(
-                                            [160.0, 56.0],
-                                            egui::Button::new(
-                                                RichText::new("＋   Новый проект").color(BG),
-                                            )
+                                            [170.0, 52.0],
+                                            egui::Button::new(RichText::new("Новый проект").color(BG))
                                             .fill(TEXT),
                                         )
                                         .clicked()
@@ -178,7 +189,7 @@ impl EditorApp {
                                         self.show_project_form = true;
                                     }
                                     if ui
-                                        .add_sized([170.0, 56.0], egui::Button::new("Открыть проект…"))
+                                        .add_sized([170.0, 52.0], egui::Button::new("Открыть проект…"))
                                         .clicked()
                                     {
                                         self.setup.error.clear();
@@ -198,9 +209,9 @@ impl EditorApp {
                         Vec2::new(library_width, available.y),
                         Layout::top_down(Align::Min),
                         |ui| {
-                            ui.add_space(64.0);
+                            ui.add_space(56.0);
                             ui.horizontal(|ui| {
-                                ui.add_space(52.0);
+                                ui.add_space(40.0);
                                 ui.vertical(|ui| {
                                     ui.label(RichText::new("НЕДАВНИЕ ПРОЕКТЫ").small().strong().color(MUTED));
                             ui.add_space(12.0);
@@ -216,19 +227,18 @@ impl EditorApp {
                                     .inner_margin(10.0)
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
-                                            egui::Frame::NONE
-                                                .fill(BG)
-                                                .stroke(Stroke::new(1.0_f32, BORDER))
-                                                .corner_radius(6.0)
-                                                .inner_margin(10.0)
-                                                .show(ui, |ui| {
-                                                    ui.add_sized([34.0, 34.0], egui::Label::new(RichText::new("◉").size(16.0).color(TEXT)));
-                                                });
+                                            Self::project_icon(ui);
                                             ui.add_space(2.0);
-                                            ui.vertical(|ui| {
-                                                ui.label(RichText::new(name).size(12.0).color(TEXT));
-                                                ui.label(RichText::new(path).monospace().small().color(MUTED));
-                                            });
+                                            ui.allocate_ui_with_layout(
+                                                Vec2::new(ui.available_width() - 70.0, 56.0),
+                                                Layout::centered_and_justified(egui::Direction::TopDown),
+                                                |ui| {
+                                                    ui.vertical(|ui| {
+                                                        ui.label(RichText::new(name).size(12.0).color(TEXT));
+                                                        ui.label(RichText::new(path).monospace().small().color(MUTED));
+                                                    });
+                                                },
+                                            );
                                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                                 ui.label(RichText::new(when).monospace().small().color(MUTED));
                                             });
@@ -250,15 +260,14 @@ impl EditorApp {
                                         .corner_radius(8.0)
                                         .inner_margin(14.0)
                                         .show(ui, |ui| {
-                                            ui.set_min_size(Vec2::new(205.0, 92.0));
-                                            ui.label(RichText::new(title).size(11.0).color(TEXT));
-                                            ui.add_space(8.0);
-                                            ui.label(RichText::new(description).small().color(MUTED));
+                                            ui.set_min_size(Vec2::new(205.0, 112.0));
+                                            ui.vertical(|ui| {
+                                                ui.label(RichText::new(title).size(11.0).color(TEXT));
+                                                ui.add_space(8.0);
+                                                ui.label(RichText::new(description).small().color(MUTED));
+                                            });
                                         });
                                 }
-                            });
-                            ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-                                ui.label(RichText::new("SOML • oxide-core").monospace().small().color(MUTED));
                             });
                                 });
                             });
