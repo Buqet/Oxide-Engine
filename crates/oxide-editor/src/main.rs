@@ -135,7 +135,10 @@ impl EditorApp {
                         Layout::top_down(Align::Min),
                         |ui| {
                             ui.add_space((available.y * 0.25).clamp(120.0, 220.0));
-                            ui.label(RichText::new("◈").size(58.0).color(TEXT));
+                            ui.add(
+                                egui::Image::new(egui::include_image!("../resources/icon.png"))
+                                    .fit_to_exact_size(Vec2::splat(118.0)),
+                            );
                             ui.add_space(8.0);
                             ui.label(RichText::new("O X I D E").strong().size(30.0).color(TEXT));
                             ui.label(
@@ -587,7 +590,10 @@ impl EditorApp {
                 let mut run_clicked = false;
                 let mut graph_clicked = false;
                 ui.horizontal_centered(|ui| {
-                    ui.label(RichText::new("◈").size(28.0).color(ACCENT));
+                    ui.add(
+                        egui::Image::new(egui::include_image!("../resources/icon.png"))
+                            .fit_to_exact_size(Vec2::splat(32.0)),
+                    );
                     ui.add_space(5.0);
                     ui.vertical(|ui| {
                         ui.label(RichText::new("OXIDE").strong().size(15.0));
@@ -1700,6 +1706,9 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Oxide Editor",
         options,
-        Box::new(|_creation_context| Ok(Box::new(EditorApp::default()))),
+        Box::new(|creation_context| {
+            egui_extras::install_image_loaders(&creation_context.egui_ctx);
+            Ok(Box::new(EditorApp::default()))
+        }),
     )
 }

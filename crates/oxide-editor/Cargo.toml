@@ -7,4 +7,5 @@ license.workspace = true
 
 [dependencies]
 eframe = "0.33"
+egui_extras = { version = "0.33", features = ["image"] }
 oxide-core = { path = "../oxide-core" }
