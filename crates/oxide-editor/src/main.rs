@@ -28,8 +28,14 @@ script_mod! {
                             align: VCenter
                             draw_bg.color: #171d29
 
+                            oxide_icon := Image{
+                                width: 36
+                                height: 36
+                                fit: ImageFit.CropToFill
+                                src: crate_resource("self:resources/icon.png")
+                            }
                             oxide_title := Label{
-                                text: "◈  OXIDE"
+                                text: "OXIDE"
                                 draw_text.text_style.font_size: 18
                                 draw_text.color: #e5ebf6
                             }
@@ -81,6 +87,10 @@ script_mod! {
                                     text: "ФАЙЛЫ ПРОЕКТА"
                                     draw_text.text_style.font_size: 11
                                     draw_text.color: #929db2
+                                }
+                                Label{
+                                    text: "◇  assets/icon.png"
+                                    draw_text.color: #e5ebf6
                                 }
                                 Label{
                                     text: "◇  project.soml"
