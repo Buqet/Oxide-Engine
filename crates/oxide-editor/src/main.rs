@@ -143,8 +143,10 @@ impl EditorApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ctx, |ui| {
-                let available = ui.available_size();
-                let background_rect = ui.max_rect();
+                ctx.set_cursor_icon(egui::CursorIcon::Default);
+                let available = ctx.viewport_rect().size();
+                ui.set_min_size(available);
+                let background_rect = egui::Rect::from_min_size(ui.max_rect().min, available);
                 egui::Image::new(egui::include_image!(
                     "../resources/start-background.png"
                 ))
@@ -158,11 +160,12 @@ impl EditorApp {
                 );
                 let library_width = 560.0_f32.min(available.x * 0.48);
                 let brand_width = (available.x - library_width - 1.0).max(0.0);
-                ui.horizontal(|ui| {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(brand_width, available.y),
-                        Layout::top_down(Align::Min),
-                        |ui| {
+                let brand_rect = egui::Rect::from_min_size(
+                    background_rect.min,
+                    Vec2::new(brand_width, available.y),
+                );
+                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(brand_rect), |ui| {
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
                             ui.add_space(((available.y - 330.0) * 0.5).max(0.0));
                             ui.horizontal(|ui| {
                                 ui.add_space(82.0);
@@ -212,19 +215,19 @@ impl EditorApp {
                                 ui.label(RichText::new("SOML • oxide-core").monospace().small().color(MUTED));
                                 });
                             });
-                        },
-                    );
-                    ui.separator();
-                    let library_rect = ui.available_rect_before_wrap();
+                    });
+                });
+                let library_rect = egui::Rect::from_min_size(
+                    background_rect.min + Vec2::new(brand_width + 1.0, 0.0),
+                    Vec2::new(library_width, available.y),
+                );
                     ui.painter_at(library_rect).rect_filled(
                         library_rect,
                         0.0,
                         Color32::from_rgba_premultiplied(17, 17, 17, 214),
                     );
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(library_width, available.y),
-                        Layout::top_down(Align::Min),
-                        |ui| {
+                    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(library_rect), |ui| {
+                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
                             ui.add_space(56.0);
                             ui.horizontal(|ui| {
                                 ui.add_space(40.0);
@@ -287,9 +290,8 @@ impl EditorApp {
                             });
                                 });
                             });
-                        },
-                    );
-                });
+                        });
+                    });
             });
 
         if self.show_project_form && self.project.is_none() {
